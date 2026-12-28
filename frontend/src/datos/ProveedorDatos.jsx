@@ -37,7 +37,7 @@ export default function ProveedorDatos({ uid, children }) {
   return (
     <ContextoDatos.Provider value={valor}>
       {hayCache && (
-        <p role="status" className="bg-yellow-500 text-black text-xs font-semibold text-center py-1.5 px-3">
+        <p role="status" className="sticky top-0 z-20 bg-placa text-tinta text-sm font-semibold text-center py-1.5 px-3">
           Sin conexión. Lo que ves puede no estar al día y los cambios no se guardarán.
         </p>
       )}

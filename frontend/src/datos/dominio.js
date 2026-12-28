@@ -1,6 +1,7 @@
 // Reglas del negocio, sin Firebase ni React. Todo se calcula a partir de los
 // contratos y los pagos; nada de esto se guarda dos veces.
 
+export const NOMBRE = 'Parking San Joseph';
 export const TOTAL_PUESTOS = 20;
 
 export const TARIFAS = {
@@ -8,7 +9,8 @@ export const TARIFAS = {
   camioneta: { mes: 80000, dia: 12000 },
 };
 
-export const METODOS_PAGO = ['efectivo', 'transferencia', 'nequi', 'daviplata', 'otro'];
+const METODOS_PAGO = ['efectivo', 'transferencia', 'nequi', 'daviplata', 'otro'];
+export const MEDIOS = METODOS_PAGO.map(m => [m, m[0].toUpperCase() + m.slice(1)]);
 
 // ─── Fechas (texto AAAA-MM-DD, en la hora local del dispositivo) ─────────────
 const dos = n => String(n).padStart(2, '0');
@@ -45,9 +47,36 @@ export function formatoFecha(fecha) {
   return `${d}/${m}/${a}`;
 }
 
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+// "5 de ene", y con el año solo si está lejos de hoy.
+export function fechaCorta(fecha, hoy = fechaLocal()) {
+  if (!fecha) return '';
+  const [a, m, d] = fecha.split('-').map(Number);
+  return `${d} de ${MESES_CORTOS[m - 1]}${Math.abs(diasEntre(hoy, fecha)) < 180 ? '' : ` de ${a}`}`;
+}
+
+export function nombreMes(mes) {
+  const [a, m] = mes.split('-').map(Number);
+  return `${MESES[m - 1]} ${a}`;
+}
+
 // ─── Normalización ───────────────────────────────────────────────────────────
 export const normalizarPlaca = p => (p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 export const normalizarCedula = c => (c || '').replace(/\D/g, '');
+
+const sinTildes = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+// ABC123 -> "ABC 123", como en la placa física.
+export const formatoPlaca = p => (p || '').replace(/^([A-Z]{3})(\w+)$/, '$1 $2');
+
+// WhatsApp exige el indicativo. Un celular colombiano tiene 10 dígitos y empieza por 3.
+export function enlaceWhatsApp(telefono, texto) {
+  const n = (telefono || '').replace(/\D/g, '');
+  const completo = /^3\d{9}$/.test(n) ? `57${n}` : n;
+  if (completo.length < 11) return null;
+  return `https://wa.me/${completo}?text=${encodeURIComponent(texto)}`;
+}
 
 // ─── Cuotas ──────────────────────────────────────────────────────────────────
 // Precio vigente en una fecha. `precios` va ordenado por fecha de inicio.
@@ -93,6 +122,41 @@ export function saldoDe(contrato, hoy = fechaLocal()) {
   return { pendientes, vencidas, total: suma(pendientes), totalVencido: suma(vencidas) };
 }
 
+// Cuota sin pagar que vence entre hoy y los próximos días.
+export function porVencer(saldo, hoy = fechaLocal(), dias = 5) {
+  return saldo.pendientes.filter(c => !c.vencida && diasEntre(hoy, c.vence) <= dias);
+}
+
+// Lo que un cliente que ya salió todavía no ha entregado. Los contratos sin
+// registro de salida (anteriores a esta función) no generan pendientes.
+export function pendientesDeSalida(contrato) {
+  const { estado, entrega, devolucion } = contrato;
+  if (estado !== 'terminado' || !devolucion) return { llaves: 0, camara: false, hay: false };
+  const llaves = Math.max(0, (entrega?.llaves || 0) - devolucion.llaves);
+  const camara = !!entrega?.camara && !devolucion.camara;
+  return { llaves, camara, hay: llaves > 0 || camara };
+}
+
+// ─── Deudas del parqueadero ──────────────────────────────────────────────────
+// Cuota fija mensual. `pagadasAntes` son las cuotas pagadas antes de usar la app.
+export function estadoDeuda(deuda, abonos, hoy = fechaLocal()) {
+  const total = deuda.cuota * deuda.cuotas;
+  const abonado = abonos
+    .filter(a => a.deudaId === deuda.id && !a.anulado)
+    .reduce((s, a) => s + a.monto, 0);
+  const pagado = deuda.cuota * deuda.pagadasAntes + abonado;
+  const falta = Math.max(0, total - pagado);
+  const cubiertas = Math.min(deuda.cuotas, Math.floor(pagado / deuda.cuota));
+  const proxima = falta > 0 ? sumarMeses(deuda.primeraFecha, Math.min(cubiertas, deuda.cuotas - 1)) : null;
+  return {
+    total, pagado, falta, cubiertas, proxima,
+    ultima: sumarMeses(deuda.primeraFecha, deuda.cuotas - 1),
+    // Lo que falta para completar la cuota en curso.
+    valorProxima: Math.min(falta, deuda.cuota * (cubiertas + 1) - pagado),
+    atrasada: !!proxima && proxima < hoy,
+  };
+}
+
 // ─── Vistas ──────────────────────────────────────────────────────────────────
 // Une las colecciones en los 20 puestos que muestra el panel.
 export function armarPuestos(datos, hoy = fechaLocal()) {
@@ -105,7 +169,7 @@ export function armarPuestos(datos, hoy = fechaLocal()) {
     const numero = i + 1;
     const puesto = puestos.get(String(numero));
     const contrato = puesto?.contratoId ? contratos.get(puesto.contratoId) : null;
-    const base = { numero, camara: puesto?.camara || '' };
+    const base = { numero, camara: puesto?.camara || '', video: puesto?.video || '' };
     if (!contrato) return { ...base, estado: 'libre', contrato: null };
     const saldo = saldoDe(contrato, hoy);
     return {
@@ -133,4 +197,44 @@ export function resumenFinanciero(datos, hoy = fechaLocal()) {
     porCobrar: saldos.reduce((s, x) => s + x.total, 0),
     vencido: saldos.reduce((s, x) => s + x.totalVencido, 0),
   };
+}
+
+// Lo que entró y salió en un mes (AAAA-MM), con los movimientos que lo explican.
+export function resumenMes(datos, mes) {
+  const delMes = lista => lista.filter(x => x.fecha.startsWith(mes));
+  const suma = lista => lista.filter(x => !x.anulado).reduce((s, x) => s + x.monto, 0);
+  const pagos = delMes(datos.pagos);
+  const gastos = delMes(datos.gastos);
+  const abonos = delMes(datos.abonos);
+  const [entro, gastado, abonado] = [pagos, gastos, abonos].map(suma);
+  const movimientos = [
+    ...pagos.map(x => ({ ...x, clase: 'pago' })),
+    ...gastos.map(x => ({ ...x, clase: 'gasto' })),
+    ...abonos.map(x => ({ ...x, clase: 'abono' })),
+  ].sort((a, b) => b.fecha.localeCompare(a.fecha));
+  return { entro, gastado, abonado, queda: entro - gastado - abonado, movimientos };
+}
+
+// Busca por placa, nombre, puesto, teléfono o cédula. Primero quienes están
+// ahora y después quienes ya salieron.
+export function buscar(datos, texto) {
+  const t = sinTildes(texto);
+  if (!t) return [];
+  const compacto = t.replace(/[^a-z0-9]/g, '');
+  const digitos = /^[\d\s.+-]+$/.test(t) ? compacto : '';
+  const clientes = new Map(datos.clientes.map(c => [c.id, c]));
+  const vehiculos = new Map(datos.vehiculos.map(v => [v.id, v]));
+  const numero = Number(t.replace(/^puesto\s*/, ''));
+  return datos.contratos
+    .map(contrato => ({ contrato, cliente: clientes.get(contrato.clienteId), vehiculo: vehiculos.get(contrato.vehiculoId) }))
+    .filter(({ contrato, cliente }) => (
+      (contrato.estado === 'activo' && contrato.puesto === numero)
+      || (compacto && contrato.vehiculoId.toLowerCase().includes(compacto))
+      || sinTildes(cliente?.nombre).includes(t)
+      // Con menos de 4 dígitos casi cualquier teléfono coincide.
+      || (digitos.length >= 4 && [cliente?.telefono, cliente?.cedula].some(x => (x || '').replace(/\D/g, '').includes(digitos)))
+    ))
+    .sort((a, b) => (a.contrato.estado === b.contrato.estado
+      ? (b.contrato.fechaFin || '').localeCompare(a.contrato.fechaFin || '') || a.contrato.puesto - b.contrato.puesto
+      : a.contrato.estado === 'activo' ? -1 : 1));
 }

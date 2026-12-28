@@ -120,6 +120,40 @@ describe('operaciones', () => {
   });
 });
 
+describe('entrega, cámara y deuda', () => {
+  it('la salida deja pendiente lo que no devolvió, y se puede completar después', async () => {
+    const id = await repo.ocuparPuesto(1, form({ llaves: 2, camara: true }));
+    await expect(repo.actualizarDevolucion(id, { llaves: 2 })).rejects.toThrow('todavía ocupa');
+    await expect(repo.terminarContrato(id, HOY, { llaves: 3 })).rejects.toThrow('más llaves');
+    await repo.terminarContrato(id, HOY, { llaves: 1, camara: false });
+    expect(await leer('contratos', id)).toMatchObject({ entrega: { llaves: 2, camara: true }, devolucion: { llaves: 1, camara: false } });
+    await repo.actualizarDevolucion(id, { llaves: 2, camara: true });
+    expect(await leer('contratos', id)).toMatchObject({ estado: 'terminado', devolucion: { llaves: 2, camara: true } });
+  });
+
+  it('el video exige https y no toca el QR', async () => {
+    await repo.guardarCamara(1, 'qr-1');
+    await expect(repo.guardarVideo(1, 'javascript:alert(1)')).rejects.toThrow('https');
+    await repo.guardarVideo(1, 'https://camaras.ejemplo/1');
+    expect(await leer('puestos', 1)).toMatchObject({ camara: 'qr-1', video: 'https://camaras.ejemplo/1' });
+  });
+
+  it('la deuda se edita; los abonos solo se anulan', async () => {
+    const deuda = { nombre: 'Prueba', cuota: '1000', cuotas: '10', primeraFecha: '2026-01-01', pagadasAntes: '2' };
+    await expect(repo.guardarDeuda(null, { ...deuda, pagadasAntes: 11 })).rejects.toThrow('más que el total');
+    await repo.guardarDeuda(null, deuda);
+    const [d] = await listar('deudas');
+    await repo.guardarDeuda(d.id, { ...deuda, cuotas: 12 });
+    expect(await listar('deudas')).toMatchObject([{ cuota: 1000, cuotas: 12, pagadasAntes: 2 }]);
+    await repo.registrarAbono(d.id, { monto: '1000', fecha: HOY, metodo: 'nequi' }, HOY);
+    const [a] = await listar('abonos');
+    await assertFails(updateDoc(doc(db, `${RAIZ}/abonos/${a.id}`), { monto: 1 }));
+    await assertFails(deleteDoc(doc(db, `${RAIZ}/deudas/${d.id}`)));
+    await repo.anularAbono(a.id, 'repetido');
+    expect(await listar('abonos')).toMatchObject([{ anulado: true, monto: 1000 }]);
+  });
+});
+
 describe('reglas de seguridad', () => {
   it('sin permiso no se lee ni se escribe nada', async () => {
     await repo.ocuparPuesto(1, form());

@@ -9,12 +9,14 @@ import {
 } from './dominio';
 
 export const RAIZ = 'parqueaderos/san-joseph';
-export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos'];
+export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos'];
 
 // Error con un mensaje pensado para mostrarse en pantalla.
 export class ErrorDeNegocio extends Error {}
 const exigir = (condicion, mensaje) => { if (!condicion) throw new ErrorDeNegocio(mensaje); };
 const esFecha = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '');
+
+const esCantidad = n => Number.isInteger(n) && n >= 0;
 
 export function mensajeDeError(e) {
   if (e instanceof ErrorDeNegocio) return e.message;
@@ -32,11 +34,13 @@ function validarFormulario(f) {
     color: (f.color || '').trim(),
     tipo: f.tipo, duracion: f.duracion, fechaInicio: f.fechaInicio,
     precio: Number(f.precio),
+    entrega: { llaves: Number(f.llaves || 0), camara: !!f.camara },
   };
   exigir(datos.nombre, 'Escribe el nombre del cliente.');
   exigir(datos.placa, 'Escribe la placa del vehículo.');
   exigir(esFecha(datos.fechaInicio), 'Elige la fecha de inicio del contrato.');
   exigir(Number.isFinite(datos.precio) && datos.precio > 0, 'El precio debe ser mayor que cero.');
+  exigir(esCantidad(datos.entrega.llaves), 'Revisa cuántas llaves entregaste.');
   return datos;
 }
 
@@ -89,7 +93,7 @@ export function crearRepositorio(db, uid) {
         clienteId: rCliente.id, vehiculoId: f.placa, puesto: numero, estado: 'activo',
         duracion: f.duracion, fechaInicio: f.fechaInicio, fechaFin: null,
         precios: [{ desde: f.fechaInicio, valor: f.precio }],
-        cuotasPagadas: {}, movimientos: [], ...creado(),
+        cuotasPagadas: {}, movimientos: [], entrega: f.entrega, ...creado(),
       });
       tx.set(rPuesto, { numero, contratoId: rContrato.id, ...cambiado() }, { merge: true });
     });
@@ -128,7 +132,8 @@ export function crearRepositorio(db, uid) {
         nombre: f.nombre, cedula: f.cedula, telefono: f.telefono, ...cambiado(),
       });
       tx.update(ref('contratos', contratoId), {
-        vehiculoId: f.placa, duracion: f.duracion, fechaInicio: f.fechaInicio, precios, ...cambiado(),
+        vehiculoId: f.placa, duracion: f.duracion, fechaInicio: f.fechaInicio, precios,
+        entrega: f.entrega, ...cambiado(),
       });
     });
   }
@@ -154,15 +159,35 @@ export function crearRepositorio(db, uid) {
     });
   }
 
-  async function terminarContrato(contratoId, fechaFin) {
+  const validarDevolucion = (d, entrega) => {
+    const llaves = Number(d.llaves || 0);
+    exigir(esCantidad(llaves) && llaves <= (entrega?.llaves || 0), 'Devolvió más llaves de las que recibió. Revisa la cantidad.');
+    return { llaves, camara: !!d.camara, nota: (d.nota || '').trim() };
+  };
+
+  // `devolucion`: llaves que entregó y si ya se le quitó el acceso a la cámara.
+  // Lo que falte queda pendiente, pero no impide liberar el puesto.
+  async function terminarContrato(contratoId, fechaFin, devolucion = {}) {
     exigir(esFecha(fechaFin), 'Elige la fecha de salida.');
     await runTransaction(db, async tx => {
       const c = await leerContrato(tx, contratoId);
       exigir(c.estado === 'activo', 'Este contrato ya terminó.');
       exigir(fechaFin >= c.fechaInicio, 'La salida no puede ser anterior al inicio del contrato.');
-      tx.update(ref('contratos', contratoId), { estado: 'terminado', fechaFin, ...cambiado() });
+      tx.update(ref('contratos', contratoId), {
+        estado: 'terminado', fechaFin, devolucion: validarDevolucion(devolucion, c.entrega), ...cambiado(),
+      });
       tx.update(refPuesto(c.puesto), { contratoId: null, ...cambiado() });
       tx.update(ref('vehiculos', c.vehiculoId), { contratoId: null, ...cambiado() });
+    });
+  }
+
+  async function actualizarDevolucion(contratoId, devolucion) {
+    await runTransaction(db, async tx => {
+      const c = await leerContrato(tx, contratoId);
+      exigir(c.estado === 'terminado', 'Este cliente todavía ocupa el puesto.');
+      tx.update(ref('contratos', contratoId), {
+        devolucion: validarDevolucion(devolucion, c.entrega), ...cambiado(),
+      });
     });
   }
 
@@ -233,6 +258,56 @@ export function crearRepositorio(db, uid) {
     });
   }
 
+  async function guardarDeuda(deudaId, d) {
+    const datos = {
+      nombre: (d.nombre || '').trim(), cuota: Number(d.cuota), cuotas: Number(d.cuotas),
+      primeraFecha: d.primeraFecha, pagadasAntes: Number(d.pagadasAntes || 0),
+    };
+    exigir(datos.nombre, 'Escribe a quién se le debe.');
+    exigir(Number.isFinite(datos.cuota) && datos.cuota > 0, 'La cuota debe ser mayor que cero.');
+    exigir(esCantidad(datos.cuotas) && datos.cuotas > 0, 'Escribe cuántas cuotas son en total.');
+    exigir(esFecha(datos.primeraFecha), 'Elige la fecha de la primera cuota.');
+    exigir(esCantidad(datos.pagadasAntes) && datos.pagadasAntes <= datos.cuotas, 'Las cuotas ya pagadas no pueden ser más que el total.');
+    const r = deudaId ? ref('deudas', deudaId) : doc(col('deudas'));
+    await runTransaction(db, async tx => {
+      const s = await tx.get(r);
+      tx.set(r, { ...datos, ...(s.exists() ? cambiado() : creado()) }, { merge: true });
+    });
+  }
+
+  async function registrarAbono(deudaId, { monto, fecha, metodo }, hoy = fechaLocal()) {
+    const valor = Number(monto);
+    exigir(Number.isFinite(valor) && valor > 0, 'El valor debe ser mayor que cero.');
+    exigir(esFecha(fecha) && fecha <= hoy, 'La fecha del pago no puede ser futura.');
+    await runTransaction(db, async tx => {
+      const s = await tx.get(ref('deudas', deudaId));
+      exigir(s.exists(), 'Esa deuda no existe.');
+      tx.set(doc(col('abonos')), {
+        deudaId, nombre: s.data().nombre, monto: valor, fecha, metodo, anulado: false, ...creado(),
+      });
+    });
+  }
+
+  async function anularAbono(abonoId, motivo) {
+    const cambios = anulacion(motivo);
+    await runTransaction(db, async tx => {
+      const s = await tx.get(ref('abonos', abonoId));
+      exigir(s.exists() && !s.data().anulado, 'Ese abono ya estaba anulado.');
+      tx.update(s.ref, cambios);
+    });
+  }
+
+  // Dirección de un video en vivo que el navegador pueda abrir. Vacía la quita.
+  async function guardarVideo(numero, video) {
+    const r = refPuesto(numero);
+    const enlace = (video || '').trim();
+    exigir(!enlace || /^https:\/\/[^\s/]+/.test(enlace), 'El enlace debe empezar por https://');
+    await runTransaction(db, async tx => {
+      await tx.get(r);
+      tx.set(r, { numero, video: enlace, ...cambiado() }, { merge: true });
+    });
+  }
+
   // La cámara es del puesto, no del cliente: se queda cuando el cliente se mueve.
   async function guardarCamara(numero, camara) {
     const r = refPuesto(numero);
@@ -243,7 +318,8 @@ export function crearRepositorio(db, uid) {
   }
 
   return {
-    ocuparPuesto, editarContrato, moverContrato, terminarContrato,
-    registrarPagos, anularPago, registrarGasto, anularGasto, guardarCamara,
+    ocuparPuesto, editarContrato, moverContrato, terminarContrato, actualizarDevolucion,
+    registrarPagos, anularPago, registrarGasto, anularGasto,
+    guardarDeuda, registrarAbono, anularAbono, guardarCamara, guardarVideo,
   };
 }

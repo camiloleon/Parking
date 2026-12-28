@@ -21,19 +21,21 @@ Todo está bajo `parqueaderos/san-joseph/`:
 
 | Colección | Qué guarda |
 |---|---|
-| `puestos` (1 a 20) | Contrato activo y QR de la cámara |
+| `puestos` (1 a 20) | Contrato activo, QR de la cámara y enlace de su video |
 | `clientes` | Nombre, cédula y teléfono |
 | `vehiculos` (ID = placa) | Tipo, color, dueño y contrato activo |
-| `contratos` | Cliente, vehículo, puesto, fechas, precios, cambios de puesto y qué pago cubre cada cuota |
+| `contratos` | Cliente, vehículo, puesto, fechas, precios, cambios de puesto, qué pago cubre cada cuota, y qué se entregó y se devolvió (llaves y acceso a la cámara) |
 | `pagos` | Cuota, valor, fecha, medio de pago y anulación |
 | `gastos` | Fecha, categoría, valor y anulación |
+| `deudas` | A quién, valor de la cuota, número de cuotas, primera fecha y cuotas pagadas antes de usar la app |
+| `abonos` | Pagos de esas deudas, con fecha, medio de pago y anulación |
 
 Reglas que mantienen los datos coherentes:
 
 - Cada operación es una transacción: se guarda completa o no se guarda.
 - Un puesto tiene un solo contrato activo, y un vehículo también.
 - Una cuota se cobra una sola vez, aunque dos dispositivos lo intenten al tiempo.
-- Nada se borra. Los contratos terminan; los pagos y los gastos se anulan con un motivo. `firestore.rules` lo exige.
+- Nada se borra. Los contratos terminan; los pagos, los gastos y los abonos se anulan con un motivo. `firestore.rules` lo exige.
 - Las cuotas, la mora y los totales se calculan a partir de contratos y pagos. No se guardan aparte.
 - Una cuota vence al terminar el período que cubre, igual que en la versión anterior.
 
@@ -45,4 +47,9 @@ Desde `frontend/`:
 
 - `npm test`: reglas de negocio.
 - `npm run test:bd`: operaciones y reglas de seguridad contra el emulador (requiere Java 21).
+- `npm run demo`: la app con datos inventados en memoria, sin Firebase. `npm run build:demo` la compila en `dist-demo/`.
 - `npm run dev:local`: la app contra el emulador. Inícialo antes, en la raíz del repositorio, con `npx firebase-tools@15 emulators:start --only auth,firestore --project parksanjoseph`.
+
+## Cámaras
+
+Cada puesto guarda el QR de su cámara y, si existe, un enlace `https://` de video en vivo que se muestra dentro de la app. Vimtag no ofrece un enlace así: para tenerlo hace falta un equipo en el parqueadero que convierta la señal de las cámaras a un formato que el navegador entienda (por ejemplo, [go2rtc](https://github.com/AlexxIT/go2rtc)), y que las cámaras entreguen RTSP, lo que depende del modelo. Ese enlace debe pedir clave o no ser público.

@@ -1,0 +1,68 @@
+import { useState } from 'react';
+import { MessageCircle } from 'lucide-react';
+import { useDatos } from '../datos/contexto';
+import { MEDIOS, NOMBRE, enlaceWhatsApp, fechaCorta, fechaLocal, formatoPesos, formatoPlaca, saldoDe } from '../datos/dominio';
+import { useGuardar } from './useGuardar';
+import { Campo, Casilla, MensajeError, Opciones } from './ui';
+
+export default function FormularioCobro({ contrato, cliente, onListo }) {
+  const { repo } = useDatos();
+  const { pendientes, vencidas } = saldoDe(contrato);
+  const [elegidas, setElegidas] = useState(() => (vencidas.length ? vencidas : pendientes.slice(0, 1)).map(c => c.n));
+  const [metodo, setMetodo] = useState('efectivo');
+  const [fecha, setFecha] = useState(fechaLocal);
+  const [recibo, setRecibo] = useState(null);
+  const { guardando, error, guardar } = useGuardar();
+  const cuotas = pendientes.filter(c => elegidas.includes(c.n));
+  const total = cuotas.reduce((s, c) => s + c.monto, 0);
+
+  function enviar(e) {
+    e.preventDefault();
+    const detalle = cuotas.map(c => c.etiqueta.toLowerCase()).join(', ');
+    guardar(() => repo.registrarPagos(contrato.id, cuotas.map(c => c.n), { fecha, metodo }), () => setRecibo({ total, detalle }));
+  }
+
+  if (recibo) {
+    const enlace = enlaceWhatsApp(cliente?.telefono, `Hola ${cliente?.nombre || ''}, recibimos tu pago de ${formatoPesos(recibo.total)} (${recibo.detalle}) el ${fechaCorta(fecha)}, por el puesto ${contrato.puesto}, placa ${formatoPlaca(contrato.vehiculoId)}. Gracias, ${NOMBRE}.`);
+    return (
+      <>
+        <div role="status" className="bg-bien-claro rounded-xl p-4">
+          <p className="text-bien text-lg font-extrabold">Pago de {formatoPesos(recibo.total)} registrado</p>
+          <p>{cliente?.nombre}, {recibo.detalle}.</p>
+        </div>
+        {enlace && <a href={enlace} target="_blank" rel="noopener noreferrer" className="boton boton-secundario"><MessageCircle size={20} aria-hidden />Enviar recibo por WhatsApp</a>}
+        <button onClick={onListo} className="boton boton-principal">Listo</button>
+      </>
+    );
+  }
+
+  if (!pendientes.length) return <p className="text-suave">{cliente?.nombre} está al día: no hay cuotas por cobrar.</p>;
+
+  return (
+    <form className="flex flex-col gap-5" onSubmit={enviar}>
+      <fieldset>
+        <legend className="font-semibold">¿Qué está pagando {cliente?.nombre}?</legend>
+        <div className="divide-y divide-linea">
+          {pendientes.map(c => (
+            <Casilla key={c.n} marcada={elegidas.includes(c.n)}
+              onCambiar={si => setElegidas(x => (si ? [...x, c.n] : x.filter(n => n !== c.n)))}>
+              <span className="flex justify-between gap-3 py-2">
+                <span>{c.etiqueta} <span className={`block text-sm ${c.vencida ? 'text-alerta font-semibold' : 'text-suave'}`}>
+                  {c.vencida ? 'Venció' : 'Vence'} el {fechaCorta(c.vence)}</span></span>
+                <span className="font-semibold">{formatoPesos(c.monto)}</span>
+              </span>
+            </Casilla>
+          ))}
+        </div>
+      </fieldset>
+      <Opciones titulo="¿Cómo pagó?" valor={metodo} opciones={MEDIOS} onCambiar={setMetodo} />
+      <Campo titulo="Fecha del pago">
+        <input type="date" required max={fechaLocal()} className="campo" value={fecha} onChange={e => setFecha(e.target.value)} />
+      </Campo>
+      <MensajeError>{error}</MensajeError>
+      <button disabled={guardando || !cuotas.length} className="boton boton-principal text-lg">
+        {guardando ? 'Guardando…' : cuotas.length ? `Cobrar ${formatoPesos(total)}` : 'Elige una cuota'}
+      </button>
+    </form>
+  );
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  armarPuestos, cuotasDe, fechaLocal, normalizarPlaca, resumenFinanciero, saldoDe, sumarDias, sumarMeses,
+  armarPuestos, buscar, cuotasDe, enlaceWhatsApp, estadoDeuda, fechaLocal, formatoPlaca, normalizarPlaca,
+  pendientesDeSalida, porVencer, resumenFinanciero, resumenMes, saldoDe, sumarDias, sumarMeses,
 } from '../src/datos/dominio';
 
 const contrato = (extra = {}) => ({
@@ -61,4 +62,65 @@ it('el resumen ignora anulados y cuenta la deuda de quienes ya se fueron', () =>
     gastos: [{ monto: 20, fecha: '2026-03-01', anulado: false }, { monto: 5, fecha: '2026-03-01', anulado: true }],
   }, '2026-03-05');
   expect(r).toEqual({ recaudado: 50, gastado: 20, neto: 30, cobradoMes: 50, porCobrar: 70000, vencido: 70000 });
+});
+
+it('avisa solo las cuotas que vencen en los próximos días', () => {
+  const s = saldoDe(contrato(), '2026-02-25');
+  expect(porVencer(s, '2026-02-25').map(c => c.vence)).toEqual(['2026-02-28']);
+  expect(porVencer(saldoDe(contrato(), '2026-02-10'), '2026-02-10')).toEqual([]);
+});
+
+it('recuerda lo que falta por devolver al salir', () => {
+  const fin = { estado: 'terminado', entrega: { llaves: 2, camara: true } };
+  expect(pendientesDeSalida(contrato({ ...fin, devolucion: { llaves: 1, camara: true } }))).toEqual({ llaves: 1, camara: false, hay: true });
+  expect(pendientesDeSalida(contrato({ ...fin, devolucion: { llaves: 2, camara: true } })).hay).toBe(false);
+  expect(pendientesDeSalida(contrato({ entrega: { llaves: 2, camara: true } })).hay).toBe(false);
+  expect(pendientesDeSalida(contrato({ estado: 'terminado' })).hay).toBe(false);
+});
+
+describe('deuda', () => {
+  const deuda = { id: 'd', cuota: 100, cuotas: 10, pagadasAntes: 2, primeraFecha: '2026-01-15' };
+  const abono = extra => ({ deudaId: 'd', monto: 100, anulado: false, ...extra });
+  it('suma lo pagado antes y los abonos vigentes', () => {
+    const e = estadoDeuda(deuda, [abono(), abono({ anulado: true }), abono({ deudaId: 'otra' })], '2026-04-10');
+    expect(e).toMatchObject({ total: 1000, pagado: 300, falta: 700, cubiertas: 3, proxima: '2026-04-15', valorProxima: 100, ultima: '2026-10-15', atrasada: false });
+  });
+  it('un abono parcial deja pendiente el resto de la cuota', () => {
+    expect(estadoDeuda(deuda, [abono({ monto: 40 })], '2026-03-20')).toMatchObject({ cubiertas: 2, valorProxima: 60, atrasada: true });
+  });
+  it('pagada por completo no tiene próxima cuota', () => {
+    expect(estadoDeuda(deuda, [abono({ monto: 800 })], '2027-01-01')).toMatchObject({ falta: 0, proxima: null, valorProxima: 0, atrasada: false });
+  });
+});
+
+it('el resumen del mes descuenta gastos y abonos', () => {
+  const x = (fecha, monto, anulado = false) => ({ fecha, monto, anulado });
+  const r = resumenMes({ pagos: [x('2026-03-02', 100), x('2026-02-28', 7)], gastos: [x('2026-03-05', 30), x('2026-03-06', 9, true)], abonos: [x('2026-03-01', 50)] }, '2026-03');
+  expect(r).toMatchObject({ entro: 100, gastado: 30, abonado: 50, queda: 20 });
+  expect(r.movimientos.map(m => m.clase)).toEqual(['gasto', 'gasto', 'pago', 'abono']);
+});
+
+describe('buscar', () => {
+  const datos = {
+    clientes: [{ id: 'x', nombre: 'Ana Muñoz', telefono: '300 123 4567', cedula: '1020333' }, { id: 'y', nombre: 'Luis' }],
+    vehiculos: [],
+    contratos: [contrato({ id: 'viejo', estado: 'terminado', fechaFin: '2026-02-01', puesto: 4 }),
+      contrato({ id: 'c1' }), contrato({ id: 'c2', clienteId: 'y', vehiculoId: 'XYZ987', puesto: 12 })],
+  };
+  const ids = t => buscar(datos, t).map(r => r.contrato.id);
+  it('por nombre sin tildes, placa, teléfono y puesto', () => {
+    expect(ids('munoz')).toEqual(['c1', 'viejo']);
+    expect(ids('xyz-98')).toEqual(['c2']);
+    expect(ids('3001234')).toEqual(['c1', 'viejo']);
+    expect(ids('12')).toEqual(['c1', 'c2', 'viejo']);
+    expect(ids('puesto 12')).toEqual(['c2']);
+    expect(ids('4')).toEqual([]);
+    expect(ids('  ')).toEqual([]);
+  });
+});
+
+it('da formato a la placa y al enlace de WhatsApp', () => {
+  expect(formatoPlaca('ABC123')).toBe('ABC 123');
+  expect(enlaceWhatsApp('300 123 4567', 'Hola, ¿qué tal?')).toBe('https://wa.me/573001234567?text=Hola%2C%20%C2%BFqu%C3%A9%20tal%3F');
+  expect(enlaceWhatsApp('300', 'x')).toBeNull();
 });

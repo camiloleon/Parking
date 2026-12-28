@@ -1,0 +1,122 @@
+import { useState } from 'react';
+import { useDatos } from '../datos/contexto';
+import { TARIFAS, fechaLocal, formatoPesos, normalizarCedula, normalizarPlaca, precioActual } from '../datos/dominio';
+import { useGuardar } from './useGuardar';
+import { Campo, CampoDinero, Cantidad, Casilla, MensajeError, Opciones } from './ui';
+
+function formularioDe({ contrato, cliente, vehiculo }) {
+  if (!contrato) {
+    return {
+      nombre: '', cedula: '', telefono: '', placa: '', color: '', tipo: 'auto', duracion: 'mes',
+      precio: TARIFAS.auto.mes, fechaInicio: fechaLocal(), llaves: 1, camara: false,
+    };
+  }
+  return {
+    nombre: cliente?.nombre || '', cedula: cliente?.cedula || '', telefono: cliente?.telefono || '',
+    placa: contrato.vehiculoId, color: vehiculo?.color || '', tipo: vehiculo?.tipo || 'auto',
+    duracion: contrato.duracion, precio: precioActual(contrato), fechaInicio: contrato.fechaInicio,
+    llaves: contrato.entrega?.llaves || 0, camara: !!contrato.entrega?.camara,
+  };
+}
+
+const PASOS = ['El carro', 'El dueño', 'El pago y la entrega'];
+
+// Recibir un carro va en tres pasos cortos. Editar muestra todo junto.
+export default function FormularioContrato({ puesto, onListo }) {
+  const { datos, repo } = useDatos();
+  const { contrato } = puesto;
+  const [f, setF] = useState(() => formularioDe(puesto));
+  const [paso, setPaso] = useState(0);
+  const [conocido, setConocido] = useState('');
+  const { guardando, error, guardar } = useGuardar();
+  const tienePagos = !!contrato && Object.keys(contrato.cuotasPagadas).length > 0;
+  const ultimo = !!contrato || paso === PASOS.length - 1;
+  const ver = n => !!contrato || paso === n;
+  const poner = campo => e => setF(x => ({ ...x, [campo]: e.target.value }));
+  const conTarifa = cambio => setF(x => {
+    const y = { ...x, ...cambio };
+    return { ...y, precio: TARIFAS[y.tipo][y.duracion] };
+  });
+
+  // Una placa o cédula que ya estuvo aquí trae sus datos.
+  function completarDesdePlaca() {
+    const v = !contrato && datos.vehiculos.find(x => x.id === normalizarPlaca(f.placa));
+    const c = v && datos.clientes.find(x => x.id === v.clienteId);
+    if (!v) return setConocido('');
+    setConocido(v.contratoId ? 'Esta placa ya tiene un puesto asignado.' : `Ya estuvo aquí: es de ${c?.nombre}. Traje sus datos.`);
+    setF(x => ({
+      ...x, tipo: v.tipo, color: x.color || v.color, precio: TARIFAS[v.tipo][x.duracion],
+      nombre: x.nombre || c?.nombre || '', telefono: x.telefono || c?.telefono || '', cedula: x.cedula || c?.cedula || '',
+    }));
+  }
+  function completarDesdeCedula() {
+    const cedula = normalizarCedula(f.cedula);
+    const c = !contrato && cedula && datos.clientes.find(x => x.cedula === cedula);
+    if (c) setF(x => ({ ...x, nombre: x.nombre || c.nombre, telefono: x.telefono || c.telefono }));
+  }
+
+  function enviar(e) {
+    e.preventDefault();
+    if (!ultimo) return setPaso(paso + 1);
+    guardar(() => (contrato ? repo.editarContrato(contrato.id, f) : repo.ocuparPuesto(puesto.numero, f)), onListo);
+  }
+
+  return (
+    <form className="flex flex-col gap-5" onSubmit={enviar}>
+      {!contrato && <p className="text-suave -mt-3">Paso {paso + 1} de {PASOS.length}. {PASOS[paso]}.</p>}
+
+      {ver(0) && (
+        <>
+          <Campo titulo="Placa">
+            <input required autoFocus={!contrato} autoCapitalize="characters" autoComplete="off" className="campo uppercase font-bold"
+              value={f.placa} onChange={poner('placa')} onBlur={completarDesdePlaca} />
+          </Campo>
+          {conocido && <p role="status" className="bg-senal-claro rounded-[.6rem] px-3 py-2">{conocido}</p>}
+          <Opciones titulo="Tipo" valor={f.tipo} opciones={[['auto', 'Automóvil'], ['camioneta', 'Camioneta']]} onCambiar={tipo => conTarifa({ tipo })} />
+          <Campo titulo="Color y marca" ayuda="Por ejemplo: rojo, Mazda 3">
+            <input className="campo" value={f.color} onChange={poner('color')} />
+          </Campo>
+        </>
+      )}
+
+      {ver(1) && (
+        <>
+          <Campo titulo="Nombre del dueño">
+            <input required autoFocus={!contrato} autoComplete="off" className="campo" value={f.nombre} onChange={poner('nombre')} />
+          </Campo>
+          <Campo titulo="Celular" ayuda="Sirve para llamar y para cobrar por WhatsApp">
+            <input type="tel" autoComplete="off" className="campo" value={f.telefono} onChange={poner('telefono')} />
+          </Campo>
+          <Campo titulo="Cédula (opcional)">
+            <input inputMode="numeric" autoComplete="off" className="campo" value={f.cedula} onChange={poner('cedula')} onBlur={completarDesdeCedula} />
+          </Campo>
+        </>
+      )}
+
+      {ver(2) && (
+        <>
+          <Opciones titulo="Paga" valor={f.duracion} opciones={[['mes', 'Por mes'], ['dia', 'Por día']]} disabled={tienePagos}
+            onCambiar={duracion => conTarifa({ duracion })} />
+          <Campo titulo={f.duracion === 'mes' ? 'Valor del mes' : 'Valor del día'} ayuda={tienePagos ? 'Un valor nuevo rige para las cuotas que empiecen desde hoy.' : ''}>
+            <CampoDinero required valor={f.precio} onCambiar={precio => setF(x => ({ ...x, precio }))} />
+          </Campo>
+          <Campo titulo="Se cobra desde" ayuda={tienePagos ? 'Ya hay pagos registrados: esta fecha queda fija.' : 'Si el cliente ya estaba, pon el inicio del período que todavía no ha pagado.'}>
+            <input type="date" required disabled={tienePagos} className="campo" value={f.fechaInicio} onChange={poner('fechaInicio')} />
+          </Campo>
+          <Cantidad titulo="Llaves entregadas" valor={f.llaves} onCambiar={llaves => setF(x => ({ ...x, llaves }))} />
+          <Casilla marcada={f.camara} onCambiar={camara => setF(x => ({ ...x, camara }))}>
+            <span className="font-semibold">Tiene acceso a la cámara</span>
+          </Casilla>
+        </>
+      )}
+
+      <MensajeError>{error}</MensajeError>
+      <div className="flex gap-2">
+        {!contrato && paso > 0 && <button type="button" onClick={() => setPaso(paso - 1)} className="boton boton-secundario">Atrás</button>}
+        <button disabled={guardando} className="boton boton-principal flex-1">
+          {guardando ? 'Guardando…' : contrato ? 'Guardar cambios' : ultimo ? `Recibir por ${formatoPesos(f.precio)}` : 'Seguir'}
+        </button>
+      </div>
+    </form>
+  );
+}

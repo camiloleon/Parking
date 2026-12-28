@@ -1,11 +1,101 @@
 @import "tailwindcss";
+@import "@fontsource-variable/overpass";
+
+/* Los colores salen de la calle: azul de señal, amarillo de placa, asfalto. */
+@theme {
+  --font-sans: "Overpass Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-piso: #e6eaed;
+  --color-hoja: #ffffff;
+  --color-tinta: #17212b;
+  --color-suave: #50606e;
+  --color-linea: #c5ced6;
+  --color-senal: #0b4f9e;
+  --color-senal-claro: #dfeaf7;
+  --color-placa: #ffce1f;
+  --color-asfalto: #39424b;
+  --color-alerta: #b3261e;
+  --color-alerta-claro: #fae4e2;
+  --color-bien: #17693a;
+  --color-bien-claro: #dcf0e3;
+}
 
 @layer base {
-  :root { color-scheme: dark; }
+  :root { color-scheme: light; }
   body {
-    background-color: #030712;
-    color: #f3f4f6;
-    font-family: ui-sans-serif, system-ui, sans-serif;
+    background: var(--color-piso);
+    color: var(--color-tinta);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
   }
+  button, select, summary { cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 3px solid var(--color-senal); outline-offset: 2px; }
+}
+
+@layer components {
+  .boton {
+    display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+    min-height: 3rem; padding: .5rem 1.1rem; border-radius: .6rem;
+    font-weight: 700; text-align: center;
+  }
+  .boton:disabled { opacity: .5; }
+  .boton-principal { background: var(--color-senal); color: #fff; }
+  .boton-principal:not(:disabled):hover { background: #093f7f; }
+  .boton-secundario { background: var(--color-senal-claro); color: var(--color-senal); }
+  .boton-secundario:not(:disabled):hover { background: #cbdef3; }
+  .boton-alerta { background: var(--color-alerta); color: #fff; }
+
+  .campo {
+    width: 100%; min-height: 3rem; padding: .5rem .8rem;
+    background: #fff; border: 1.5px solid #8595a3; border-radius: .6rem;
+    font-size: 1.0625rem; color: var(--color-tinta);
+  }
+  .campo:focus { outline: 3px solid var(--color-senal); outline-offset: -1.5px; }
+  .campo:disabled { background: var(--color-piso); color: var(--color-suave); }
+
+  /* Placa colombiana de vehículo particular. */
+  .placa {
+    display: inline-block; white-space: nowrap;
+    background: var(--color-placa); color: #111;
+    border: .09em solid #111; border-radius: .22em;
+    padding: .22em .4em .06em; font-weight: 800; line-height: 1; letter-spacing: .03em;
+  }
+
+  .hoja {
+    margin: auto auto 0; width: 100%; max-width: 32rem; max-height: 92dvh;
+    background: var(--color-hoja); color: var(--color-tinta);
+    border-radius: 1.25rem 1.25rem 0 0; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .hoja::backdrop { background: rgb(23 33 43 / .55); }
+  @media (min-width: 640px) { .hoja { margin: auto; border-radius: 1.25rem; } }
+
+  /* El patio: dos filas de puestos pintados en el asfalto, con el pasillo al medio. */
+  .patio {
+    display: grid; grid-template-columns: 1fr 2.25rem 1fr;
+    background: var(--color-asfalto); border-radius: .75rem; padding: .75rem 0; color: #fff;
+  }
+  .fila { display: flex; flex-direction: column; border-block: 3px solid #fff; }
+  .pasillo {
+    background: repeating-linear-gradient(to bottom, #fff 0 1.1rem, transparent 1.1rem 2.4rem) center / 3px 100% no-repeat;
+    opacity: .55;
+  }
+  .puesto {
+    position: relative; display: grid; align-items: center; gap: .15rem;
+    height: 5rem; padding: 0 .4rem; min-width: 0; text-align: left;
+  }
+  .puesto + .puesto { border-top: 3px solid #fff; }
+  .puesto:hover { background: rgb(255 255 255 / .08); }
+  .puesto:focus-visible { outline-color: var(--color-placa); outline-offset: -4px; z-index: 1; }
+  .puesto-debe, .puesto-debe:hover { background: #8f231c; }
+  .fila-izquierda .puesto { grid-template-columns: 1.7rem minmax(0, 1fr); }
+  .fila-derecha .puesto { grid-template-columns: minmax(0, 1fr) 1.7rem; }
+  .fila-derecha .puesto-numero { order: 2; text-align: right; }
+  .puesto-numero { font-size: 1.35rem; font-weight: 800; line-height: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hoja[open] { animation: subir .2s ease-out; }
+  @keyframes subir { from { transform: translateY(2rem); opacity: 0; } }
 }

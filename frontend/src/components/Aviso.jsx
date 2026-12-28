@@ -1,9 +1,9 @@
 export default function Aviso({ titulo, texto, children }) {
   return (
-    <div className="min-h-screen bg-gray-950 flex items-center justify-center p-6">
-      <div className="w-full max-w-sm text-center flex flex-col gap-3">
-        <h1 className="text-lg font-bold text-white">{titulo}</h1>
-        {texto && <p className="text-sm text-gray-400">{texto}</p>}
+    <div className="min-h-dvh flex items-center justify-center p-6">
+      <div className="w-full max-w-sm flex flex-col gap-4">
+        <h1 className="text-2xl font-extrabold leading-tight">{titulo}</h1>
+        {texto && <p className="text-suave">{texto}</p>}
         {children}
       </div>
     </div>
