@@ -1,0 +1,48 @@
+# Base de datos única
+
+Todos los dispositivos leen y escriben en Firestore, y solo entra una cuenta autorizada. Reemplaza los datos que antes quedaban en cada navegador.
+
+## Activarla (una sola vez)
+
+En la [consola de Firebase](https://console.firebase.google.com/project/parksanjoseph), **antes** de publicar el sitio:
+
+1. **Authentication > Método de acceso:** habilita Google.
+2. **Authentication > Configuración > Dominios autorizados:** agrega `camiloleon.github.io`.
+3. **Firestore Database > Reglas:** reemplaza todo por el contenido de [`firestore.rules`](../firestore.rules) y publica. Si no existe la base de datos, créala en modo de producción.
+4. Abre la app e ingresa con Google. Dirá que la cuenta no tiene acceso y mostrará un identificador.
+5. **Firestore Database > Datos:** crea la colección `admins` con un documento cuyo ID sea ese identificador. Agrega un campo cualquiera, por ejemplo `activo: true`.
+6. En la app, toca "Ya la autoricé".
+
+Para quitarle el acceso a alguien, borra su documento de `admins`.
+
+## Cómo se guardan los datos
+
+Todo está bajo `parqueaderos/san-joseph/`:
+
+| Colección | Qué guarda |
+|---|---|
+| `puestos` (1 a 20) | Contrato activo y QR de la cámara |
+| `clientes` | Nombre, cédula y teléfono |
+| `vehiculos` (ID = placa) | Tipo, color, dueño y contrato activo |
+| `contratos` | Cliente, vehículo, puesto, fechas, precios, cambios de puesto y qué pago cubre cada cuota |
+| `pagos` | Cuota, valor, fecha, medio de pago y anulación |
+| `gastos` | Fecha, categoría, valor y anulación |
+
+Reglas que mantienen los datos coherentes:
+
+- Cada operación es una transacción: se guarda completa o no se guarda.
+- Un puesto tiene un solo contrato activo, y un vehículo también.
+- Una cuota se cobra una sola vez, aunque dos dispositivos lo intenten al tiempo.
+- Nada se borra. Los contratos terminan; los pagos y los gastos se anulan con un motivo. `firestore.rules` lo exige.
+- Las cuotas, la mora y los totales se calculan a partir de contratos y pagos. No se guardan aparte.
+- Una cuota vence al terminar el período que cubre, igual que en la versión anterior.
+
+Las colecciones de la versión anterior (`puestos`, `gastos`, `novedades` y `config` en la raíz) quedan de solo lectura.
+
+## Desarrollo
+
+Desde `frontend/`:
+
+- `npm test`: reglas de negocio.
+- `npm run test:bd`: operaciones y reglas de seguridad contra el emulador (requiere Java 21).
+- `npm run dev:local`: la app contra el emulador. Inícialo antes, en la raíz del repositorio, con `npx firebase-tools@15 emulators:start --only auth,firestore --project parksanjoseph`.

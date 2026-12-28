@@ -1,0 +1,70 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Administrador = cuenta con un documento en /admins/{uid}. Ese documento
+    // solo se puede crear desde la consola de Firebase.
+    function esAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function soloAnula() {
+      return resource.data.anulado == false
+        && request.resource.data.anulado == true
+        && request.resource.data.motivoAnulacion.size() > 0
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['anulado', 'motivoAnulacion', 'anuladoEn', 'anuladoPor']);
+    }
+
+    function dineroValido() {
+      return request.resource.data.monto is number
+        && request.resource.data.monto > 0
+        && request.resource.data.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.anulado == false;
+    }
+
+    match /admins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // No hay ningún permiso `delete`: el historial no se puede borrar.
+    match /parqueaderos/san-joseph {
+      match /{coleccion}/{id} {
+        allow read: if esAdmin();
+      }
+      match /puestos/{id} {
+        allow create, update: if esAdmin() && id.matches('^([1-9]|1[0-9]|20)$');
+      }
+      match /clientes/{id} {
+        allow create, update: if esAdmin() && request.resource.data.nombre.size() > 0;
+      }
+      match /vehiculos/{placa} {
+        allow create, update: if esAdmin() && request.resource.data.placa == placa;
+      }
+      match /contratos/{id} {
+        allow create: if esAdmin() && request.resource.data.estado == 'activo';
+        // Un contrato terminado conserva su estado y sus fechas.
+        allow update: if esAdmin()
+          && request.resource.data.clienteId == resource.data.clienteId
+          && (resource.data.estado == 'activo'
+              || request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['cuotasPagadas', 'actualizadoEn', 'actualizadoPor']));
+      }
+      match /pagos/{id} {
+        allow create: if esAdmin() && dineroValido();
+        allow update: if esAdmin() && soloAnula();
+      }
+      match /gastos/{id} {
+        allow create: if esAdmin() && dineroValido();
+        allow update: if esAdmin() && soloAnula();
+      }
+    }
+
+    // Colecciones de la versión anterior: solo lectura, para poder copiarlas.
+    match /puestos/{id} { allow read: if esAdmin(); }
+    match /gastos/{id} { allow read: if esAdmin(); }
+    match /novedades/{id} { allow read: if esAdmin(); }
+    match /config/{id} { allow read: if esAdmin(); }
+  }
+}

@@ -1,0 +1,47 @@
+import { useEffect, useMemo, useState } from 'react';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
+import { COLECCIONES, RAIZ, crearRepositorio } from './repositorio';
+import { ContextoDatos } from './contexto';
+import Aviso from '../components/Aviso';
+
+// Escucha la base en vivo: un cambio en un dispositivo aparece en los demás.
+export default function ProveedorDatos({ uid, children }) {
+  const [datos, setDatos] = useState({});
+  const [sinConexion, setSinConexion] = useState({});
+  const [error, setError] = useState(false);
+  const repo = useMemo(() => crearRepositorio(db, uid), [uid]);
+
+  useEffect(() => {
+    const cancelar = COLECCIONES.map(nombre => onSnapshot(
+      collection(db, `${RAIZ}/${nombre}`),
+      { includeMetadataChanges: true },
+      s => {
+        const { fromCache } = s.metadata;
+        setSinConexion(x => (x[nombre] === fromCache ? x : { ...x, [nombre]: fromCache }));
+        // Una respuesta vacía sin conexión no significa que no haya datos.
+        if (fromCache && s.empty) return;
+        setDatos(d => ({ ...d, [nombre]: s.docs.map(x => ({ ...x.data(), id: x.id })) }));
+      },
+      () => setError(true),
+    ));
+    return () => cancelar.forEach(f => f());
+  }, []);
+
+  const hayCache = Object.values(sinConexion).some(Boolean);
+  const listo = COLECCIONES.every(n => datos[n]);
+  const valor = useMemo(() => ({ datos, repo }), [datos, repo]);
+
+  if (error) return <Aviso titulo="No se pudieron leer los datos" texto="Revisa tu conexión y vuelve a cargar la página." />;
+  if (!listo) return <Aviso titulo="Cargando…" texto={hayCache ? 'Sin conexión con la base de datos. Reintentando…' : ''} />;
+  return (
+    <ContextoDatos.Provider value={valor}>
+      {hayCache && (
+        <p role="status" className="bg-yellow-500 text-black text-xs font-semibold text-center py-1.5 px-3">
+          Sin conexión. Lo que ves puede no estar al día y los cambios no se guardarán.
+        </p>
+      )}
+      {children}
+    </ContextoDatos.Provider>
+  );
+}
