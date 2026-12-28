@@ -52,4 +52,14 @@ Desde `frontend/`:
 
 ## Cámaras
 
-Cada puesto guarda el QR de su cámara y, si existe, un enlace `https://` de video en vivo que se muestra dentro de la app. Vimtag no ofrece un enlace así: para tenerlo hace falta un equipo en el parqueadero que convierta la señal de las cámaras a un formato que el navegador entienda (por ejemplo, [go2rtc](https://github.com/AlexxIT/go2rtc)), y que las cámaras entreguen RTSP, lo que depende del modelo. Ese enlace debe pedir clave o no ser público.
+Cada puesto guarda el QR de su cámara y, si existe, un enlace `https://` de video en vivo que se muestra dentro de la app. Las cámaras son Vimtag de interior; falta el modelo exacto.
+
+Lo que se sabe (diciembre de 2026, sin probar con las cámaras del parqueadero):
+
+- Vimtag se ve en su app y en vimtag.com. No se encontró un enlace para mostrar el video en otra página.
+- La cámara tiene una clave de invitado que se puede desactivar. Es la que conviene darle a cada cliente ([manual del P1](https://www.manualslib.com/manual/1397545/Vimtag-P1.html)).
+- Para ver el video en la app hace falta un equipo encendido en la misma red de las cámaras, que convierta la señal a un formato que el navegador entienda y la publique con clave.
+- Algunas Vimtag entregan ONVIF y RTSP, pero la dirección del video [cambia en cada conexión](https://github.com/home-assistant/core/issues/161942): hay que pedirla por ONVIF cada vez.
+- Otras no tienen RTSP ni ONVIF. Para la CP3 hay una [integración no oficial](https://github.com/Elleukappa/vimtag-mipc) de Home Assistant.
+
+El modelo y la versión de firmware dicen cuál de los dos caminos aplica.

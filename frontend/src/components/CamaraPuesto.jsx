@@ -41,8 +41,8 @@ export default function CamaraPuesto({ puesto }) {
       {puesto.camara && (
         <div className="flex flex-col items-center gap-3 text-center">
           <img src={puesto.camara} alt={`Código QR de la cámara del puesto ${puesto.numero}`} className="w-56 h-56 object-contain border border-linea rounded-xl p-2 bg-white" />
-          <p>Escanea este código desde la app de la cámara (Vimtag o Canny Cam) para verla en ese celular.</p>
-          <p className="text-suave text-sm">Compártelo solo con el dueño de este puesto.</p>
+          <p>Escanea este código desde la app Vimtag para agregar la cámara a ese celular.</p>
+          <p className="text-suave text-sm">Al dueño del puesto dale la clave de invitado, no la de administrador: así puedes quitarle el acceso cuando se vaya.</p>
         </div>
       )}
       {!configurada && <p className="text-suave">Esta cámara todavía no está configurada. Sube el código QR que trae la cámara para tenerlo siempre a mano.</p>}
