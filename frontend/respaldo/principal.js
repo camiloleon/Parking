@@ -118,7 +118,9 @@ function leerArchivo(id) {
 export function restaurarCopia() {
   const id = ajuste('COPIA') || ultimaCopia();
   const copia = leerArchivo(id);
-  if (copia.version !== 1 || COLECCIONES.some(n => !Array.isArray(copia[n]))) throw new Error('El archivo no es una copia completa del parqueadero.');
+  if (copia.version !== 1 || !Array.isArray(copia.contratos) || !Array.isArray(copia.pagos)) throw new Error('El archivo no es una copia del parqueadero.');
+  // Una copia vieja no trae las colecciones que la app agregó después.
+  for (const n of COLECCIONES) copia[n] ??= [];
   if (!contar(copia)) throw new Error('Esa copia está vacía. Elige otra en la propiedad COPIA.');
   const base = cliente();
   const actual = base.leerTodo({ enUnInstante: false });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useDatos } from '../datos/contexto';
-import { TARIFAS, fechaLocal, formatoPesos, normalizarCedula, normalizarPlaca, precioActual } from '../datos/dominio';
+import { TARIFAS, fechaLocal, formatoPesos, normalizarCedula, normalizarPlaca, precioActual, textoPuestos } from '../datos/dominio';
 import { useGuardar } from './useGuardar';
 import { Campo, CampoDinero, Cantidad, Casilla, MensajeError, Opciones } from './ui';
 
@@ -8,14 +8,14 @@ function formularioDe({ contrato, cliente, vehiculo }) {
   if (!contrato) {
     return {
       nombre: '', cedula: '', telefono: '', placa: '', color: '', tipo: 'auto', duracion: 'mes',
-      precio: TARIFAS.auto.mes, fechaInicio: fechaLocal(), llaves: 1, camara: false,
+      precio: TARIFAS.auto.mes, fechaInicio: fechaLocal(), llaves: 1, camaras: [],
     };
   }
   return {
     nombre: cliente?.nombre || '', cedula: cliente?.cedula || '', telefono: cliente?.telefono || '',
     placa: contrato.vehiculoId, color: vehiculo?.color || '', tipo: vehiculo?.tipo || 'auto',
     duracion: contrato.duracion, precio: precioActual(contrato), fechaInicio: contrato.fechaInicio,
-    llaves: contrato.entrega?.llaves || 0, camara: !!contrato.entrega?.camara,
+    llaves: contrato.entrega?.llaves || 0,
   };
 }
 
@@ -104,10 +104,13 @@ export default function FormularioContrato({ puesto, onListo }) {
             <input type="date" required disabled={tienePagos} className="campo" value={f.fechaInicio} onChange={poner('fechaInicio')} />
           </Campo>
           <Cantidad titulo="Llaves entregadas" valor={f.llaves} onCambiar={llaves => setF(x => ({ ...x, llaves }))} />
-          <Casilla marcada={f.camara} onCambiar={camara => setF(x => ({ ...x, camara }))}>
-            <span className="font-semibold">Ya le compartí la cámara</span>
-            <span className="block text-sm text-suave">Se comparte desde Canny Cam. Si lo haces después, lo anotas en la cámara del puesto.</span>
-          </Casilla>
+          {!contrato && puesto.camaras.map(c => (
+            <Casilla key={c.id} marcada={f.camaras.includes(c.id)}
+              onCambiar={si => setF(x => ({ ...x, camaras: si ? [...x.camaras, c.id] : x.camaras.filter(id => id !== c.id) }))}>
+              <span className="font-semibold">Ya le compartí la cámara {c.nombre}</span>
+              <span className="block text-sm text-suave">Muestra {textoPuestos(c.puestos)}. Se comparte desde Canny Cam; si lo haces después, lo anotas en “Ver cámara”.</span>
+            </Casilla>
+          ))}
         </>
       )}
 

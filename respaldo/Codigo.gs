@@ -11,7 +11,8 @@ var Respaldo = (function(exports) {
 		"pagos",
 		"gastos",
 		"deudas",
-		"abonos"
+		"abonos",
+		"camaras"
 	];
 	//#endregion
 	//#region src/datos/dominio.js
@@ -134,20 +135,15 @@ var Respaldo = (function(exports) {
 	function porVencer(saldo, hoy = fechaLocal(), dias = 5) {
 		return saldo.pendientes.filter((c) => !c.vencida && diasEntre(hoy, c.vence) <= dias);
 	}
-	function pendientesDeSalida(contrato) {
-		const { estado, entrega, devolucion } = contrato;
-		if (estado !== "terminado" || !devolucion) return {
-			llaves: 0,
-			camara: false,
-			hay: false
-		};
-		const llaves = Math.max(0, ((entrega === null || entrega === void 0 ? void 0 : entrega.llaves) || 0) - devolucion.llaves);
-		const camara = !!(entrega === null || entrega === void 0 ? void 0 : entrega.camara) && !devolucion.camara;
-		return {
-			llaves,
-			camara,
-			hay: llaves > 0 || camara
-		};
+	function llavesPorDevolver({ estado, entrega, devolucion }) {
+		if (estado !== "terminado") return 0;
+		return Math.max(0, ((entrega === null || entrega === void 0 ? void 0 : entrega.llaves) || 0) - ((devolucion === null || devolucion === void 0 ? void 0 : devolucion.llaves) || 0));
+	}
+	function camarasPorQuitar(contrato, camaras) {
+		return camaras.filter((c) => {
+			var _contrato$camaras;
+			return ((_contrato$camaras = contrato.camaras) === null || _contrato$camaras === void 0 ? void 0 : _contrato$camaras.includes(c.id)) && (contrato.estado === "terminado" || !c.puestos.includes(contrato.puesto));
+		});
 	}
 	function estadoDeuda(deuda, abonos, hoy = fechaLocal()) {
 		const total = deuda.cuota * deuda.cuotas;
@@ -179,8 +175,7 @@ var Respaldo = (function(exports) {
 			const contrato = (puesto === null || puesto === void 0 ? void 0 : puesto.contratoId) ? contratos.get(puesto.contratoId) : null;
 			const base = {
 				numero,
-				camara: (puesto === null || puesto === void 0 ? void 0 : puesto.camara) || "",
-				video: (puesto === null || puesto === void 0 ? void 0 : puesto.video) || ""
+				camaras: datos.camaras.filter((c) => c.puestos.includes(numero))
 			};
 			if (!contrato) return {
 				...base,
@@ -366,6 +361,11 @@ var Respaldo = (function(exports) {
 	//#region respaldo/resumen.js
 	var suma = (lista) => lista.reduce((s, x) => s + x.monto, 0);
 	var diaDe = (marca) => (marca === null || marca === void 0 ? void 0 : marca.seconds) ? fechaLocal(/* @__PURE__ */ new Date(marca.seconds * 1e3)) : "";
+	function loQueFalta(contrato, camaras) {
+		const llaves = llavesPorDevolver(contrato);
+		const sobran = camarasPorQuitar(contrato, camaras).map((c) => c.nombre);
+		return [llaves > 0 && (llaves === 1 ? "entregar 1 llave" : `entregar ${llaves} llaves`), sobran.length > 0 && `quitarle el acceso a la cámara ${sobran.join(", ")}`].filter(Boolean).join(" y ");
+	}
 	function calcularResumen(datos, hoy = fechaLocal()) {
 		const desde = sumarDias(hoy, -7);
 		const hasta = sumarDias(hoy, -1);
@@ -428,8 +428,8 @@ var Respaldo = (function(exports) {
 			salidas: contratos.filter((c) => c.estado === "terminado" && enSemana(c.fechaFin)),
 			porDevolver: contratos.map((c) => ({
 				...c,
-				falta: pendientesDeSalida(c)
-			})).filter((c) => c.falta.hay),
+				falta: loQueFalta(c, datos.camaras)
+			})).filter((c) => c.falta),
 			deudas: datos.deudas.map((d) => ({
 				...d,
 				...estadoDeuda(d, datos.abonos, hoy)
@@ -437,7 +437,6 @@ var Respaldo = (function(exports) {
 		};
 	}
 	var escapar = (t) => String(t !== null && t !== void 0 ? t : "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-	var llavesYCamara = (f) => [f.llaves > 0 && (f.llaves === 1 ? "entregar 1 llave" : `entregar ${f.llaves} llaves`), f.camara && "quitarle el acceso a la cámara"].filter(Boolean).join(" y ");
 	function correoHtml(r, { avisos = [], enlaceCarpeta }) {
 		const corta = (f) => fechaCorta(f, r.hoy);
 		const fila = (izquierda, detalle, valor, color = "#1d2433") => `<tr>
@@ -468,7 +467,7 @@ ${seccion("Cuentas", [
 ${seccion("Deuda", r.deudas.map((d) => fila(d.nombre, d.falta ? `${d.cubiertas} de ${d.cuotas} cuotas pagadas. Próxima: ${corta(d.proxima)}${d.atrasada ? ", atrasada" : ""}` : "Pagada", d.falta ? `Faltan ${formatoPesos(d.falta)}` : "", d.atrasada ? rojo : void 0)))}
 ${seccion("Entraron", r.entradas.map((c) => fila(quien(c), `Puesto ${c.puesto}, desde el ${corta(c.fechaInicio)}`, "")))}
 ${seccion("Salieron", r.salidas.map((c) => fila(quien(c), `Puesto ${c.puesto}, el ${corta(c.fechaFin)}`, c.saldo.total ? `Debe ${formatoPesos(c.saldo.total)}` : "", rojo)))}
-${seccion("Pendientes de clientes que salieron", r.porDevolver.map((c) => fila(quien(c), `Falta ${llavesYCamara(c.falta)}`, "")))}
+${seccion("Llaves y cámaras pendientes", r.porDevolver.map((c) => fila(quien(c), `${lugar(c)}. Falta ${c.falta}`, "")))}
 ${seccion("Anotados tarde, con fecha de semanas anteriores", r.tardios.map((x) => fila(movimiento(x)[0], [x.etiqueta, corta(x.fecha)].filter(Boolean).join(", "), formatoPesos(x.monto))))}
 ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `Motivo: ${x.motivoAnulacion}`, formatoPesos(x.monto))))}
 <h2 style="font-size:18px;margin:28px 0 4px">Copia de seguridad</h2>
@@ -524,14 +523,17 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 				"Puesto",
 				...TITULOS,
 				"Llaves entregadas",
-				"Ve la cámara"
+				"Cámaras que ve"
 			], ...armarPuestos(datos, hoy).map((p) => {
-				var _p$contrato$entrega, _p$contrato$entrega2;
+				var _p$contrato$entrega;
 				return p.contrato ? [
 					p.numero,
 					...contrato(p.contrato),
 					((_p$contrato$entrega = p.contrato.entrega) === null || _p$contrato$entrega === void 0 ? void 0 : _p$contrato$entrega.llaves) || 0,
-					((_p$contrato$entrega2 = p.contrato.entrega) === null || _p$contrato$entrega2 === void 0 ? void 0 : _p$contrato$entrega2.camara) ? "Sí" : "No"
+					datos.camaras.filter((c) => {
+						var _p$contrato$camaras;
+						return (_p$contrato$camaras = p.contrato.camaras) === null || _p$contrato$camaras === void 0 ? void 0 : _p$contrato$camaras.includes(c.id);
+					}).map((c) => c.nombre).join(", ")
 				] : [p.numero, "Libre"];
 			})]],
 			["Ya salieron", [[
@@ -543,7 +545,7 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 				c.puesto,
 				...contrato(c),
 				formatoFecha(c.fechaFin),
-				llavesYCamara(pendientesDeSalida(c))
+				loQueFalta(c, datos.camaras)
 			])]],
 			["Pagos", [[
 				"Fecha",
@@ -718,8 +720,10 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 		return JSON.parse(r.getContentText("UTF-8"));
 	}
 	function restaurarCopia() {
+		var _copia$n;
 		const copia = leerArchivo(ajuste("COPIA") || ultimaCopia());
-		if (copia.version !== 1 || COLECCIONES.some((n) => !Array.isArray(copia[n]))) throw new Error("El archivo no es una copia completa del parqueadero.");
+		if (copia.version !== 1 || !Array.isArray(copia.contratos) || !Array.isArray(copia.pagos)) throw new Error("El archivo no es una copia del parqueadero.");
+		for (const n of COLECCIONES) (_copia$n = copia[n]) !== null && _copia$n !== void 0 || (copia[n] = []);
 		if (!contar(copia)) throw new Error("Esa copia está vacía. Elige otra en la propiedad COPIA.");
 		const base = cliente();
 		const actual = base.leerTodo({ enUnInstante: false });

@@ -63,14 +63,14 @@ const esperar = ms => new Promise(r => { setTimeout(r, ms); });
 async function llenar() {
   const hoy = fechaLocal();
   const fechaInicio = sumarMeses(hoy, -3);
-  const base = { telefono: '3000000001', color: 'rojo', tipo: 'auto', duracion: 'mes', precio: 70000, fechaInicio, llaves: 1, camara: true };
+  const base = { telefono: '3000000001', color: 'rojo', tipo: 'auto', duracion: 'mes', precio: 70000, fechaInicio, llaves: 1 };
   const ana = await repo.ocuparPuesto(1, { ...base, nombre: 'Ana Ñúñez', cedula: '1', placa: 'AAA111' });
   const luis = await repo.ocuparPuesto(2, { ...base, nombre: 'Luis', cedula: '2', placa: 'BBB222' });
   await repo.registrarPagos(ana, cuotasDe({ ...base, precios: [{ desde: fechaInicio, valor: 70000 }] }, hoy).slice(0, 2).map(c => c.n), { fecha: sumarDias(hoy, -1), metodo: 'nequi' });
   await repo.terminarContrato(luis, sumarDias(hoy, -2), { llaves: 0 });
   await repo.registrarGasto({ fecha: sumarDias(hoy, -1), categoria: 'otro', descripcion: 'Escoba', monto: 12500.5 });
   await repo.guardarDeuda(null, { nombre: 'el banco', cuota: 1000, cuotas: 3, primeraFecha: hoy });
-  await repo.guardarCamara(1, `data:image/png;base64,${'A'.repeat(700000)}`);
+  await repo.guardarCamara(null, { nombre: 'Entrada', puestos: [1, 2], qr: `data:image/png;base64,${'A'.repeat(700000)}` });
 }
 
 beforeAll(async () => {
@@ -124,6 +124,9 @@ describe('copia semanal', () => {
     const p = abrirPrograma();
     p.ejecutar('enviarResumenSemanal');
     expect(copiaDe(p).gastos).toHaveLength(310);
+    // Como una copia hecha antes de que existieran las cámaras.
+    const archivo = [...p.drive.values()].find(f => f.name.endsWith('.json')).archivo;
+    archivo.contenido = JSON.stringify({ ...JSON.parse(archivo.contenido), camaras: undefined });
     await env.clearFirestore();
     p.ejecutar('restaurarCopia'); // Falla si al final no están los 310.
   }, 60000);

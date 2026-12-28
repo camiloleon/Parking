@@ -1,11 +1,21 @@
 // Arma el resumen semanal con las mismas reglas que usa la app.
 import {
-  NOMBRE, TOTAL_PUESTOS, armarPuestos, estadoDeuda, fechaCorta, fechaLocal, formatoFecha, formatoPesos,
-  formatoPlaca, nombreMes, pendientesDeSalida, porVencer, precioActual, resumenFinanciero, resumenMes, saldoDe, sumarDias,
+  NOMBRE, TOTAL_PUESTOS, armarPuestos, camarasPorQuitar, estadoDeuda, fechaCorta, fechaLocal, formatoFecha, formatoPesos,
+  formatoPlaca, llavesPorDevolver, nombreMes, porVencer, precioActual, resumenFinanciero, resumenMes, saldoDe, sumarDias,
 } from '../src/datos/dominio';
 
 const suma = lista => lista.reduce((s, x) => s + x.monto, 0);
 const diaDe = marca => (marca?.seconds ? fechaLocal(new Date(marca.seconds * 1000)) : '');
+
+// Llaves sin devolver y cámaras que el cliente todavía ve y ya no debería.
+function loQueFalta(contrato, camaras) {
+  const llaves = llavesPorDevolver(contrato);
+  const sobran = camarasPorQuitar(contrato, camaras).map(c => c.nombre);
+  return [
+    llaves > 0 && (llaves === 1 ? 'entregar 1 llave' : `entregar ${llaves} llaves`),
+    sobran.length > 0 && `quitarle el acceso a la cámara ${sobran.join(', ')}`,
+  ].filter(Boolean).join(' y ');
+}
 
 // Los 7 días que terminaron ayer. Un lunes, de lunes a domingo.
 export function calcularResumen(datos, hoy = fechaLocal()) {
@@ -43,13 +53,12 @@ export function calcularResumen(datos, hoy = fechaLocal()) {
     anulados: todos.filter(x => x.anulado && enSemana(diaDe(x.anuladoEn))),
     entradas: contratos.filter(c => enSemana(c.fechaInicio)),
     salidas: contratos.filter(c => c.estado === 'terminado' && enSemana(c.fechaFin)),
-    porDevolver: contratos.map(c => ({ ...c, falta: pendientesDeSalida(c) })).filter(c => c.falta.hay),
+    porDevolver: contratos.map(c => ({ ...c, falta: loQueFalta(c, datos.camaras) })).filter(c => c.falta),
     deudas: datos.deudas.map(d => ({ ...d, ...estadoDeuda(d, datos.abonos, hoy) })),
   };
 }
 
 const escapar = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const llavesYCamara = f => [f.llaves > 0 && (f.llaves === 1 ? 'entregar 1 llave' : `entregar ${f.llaves} llaves`), f.camara && 'quitarle el acceso a la cámara'].filter(Boolean).join(' y ');
 
 // Correo en HTML con estilos en línea: es lo que respetan Gmail y los celulares.
 export function correoHtml(r, { avisos = [], enlaceCarpeta }) {
@@ -86,7 +95,7 @@ ${seccion('Cuentas', [
 ${seccion('Deuda', r.deudas.map(d => fila(d.nombre, d.falta ? `${d.cubiertas} de ${d.cuotas} cuotas pagadas. Próxima: ${corta(d.proxima)}${d.atrasada ? ', atrasada' : ''}` : 'Pagada', d.falta ? `Faltan ${formatoPesos(d.falta)}` : '', d.atrasada ? rojo : undefined)))}
 ${seccion('Entraron', r.entradas.map(c => fila(quien(c), `Puesto ${c.puesto}, desde el ${corta(c.fechaInicio)}`, '')))}
 ${seccion('Salieron', r.salidas.map(c => fila(quien(c), `Puesto ${c.puesto}, el ${corta(c.fechaFin)}`, c.saldo.total ? `Debe ${formatoPesos(c.saldo.total)}` : '', rojo)))}
-${seccion('Pendientes de clientes que salieron', r.porDevolver.map(c => fila(quien(c), `Falta ${llavesYCamara(c.falta)}`, '')))}
+${seccion('Llaves y cámaras pendientes', r.porDevolver.map(c => fila(quien(c), `${lugar(c)}. Falta ${c.falta}`, '')))}
 ${seccion('Anotados tarde, con fecha de semanas anteriores', r.tardios.map(x => fila(movimiento(x)[0], [x.etiqueta, corta(x.fecha)].filter(Boolean).join(', '), formatoPesos(x.monto))))}
 ${seccion('Anulados esta semana', r.anulados.map(x => fila(movimiento(x)[0], `Motivo: ${x.motivoAnulacion}`, formatoPesos(x.monto))))}
 <h2 style="font-size:18px;margin:28px 0 4px">Copia de seguridad</h2>
@@ -109,13 +118,13 @@ export function hojasExcel(datos, hoy = fechaLocal()) {
   };
   const TITULOS = ['Cliente', 'Cédula', 'Teléfono', 'Placa', 'Tipo', 'Vehículo', 'Desde', 'Cobro', 'Valor', 'Debe', 'Vencido', 'Vence el'];
   return [
-    ['Puestos', [['Puesto', ...TITULOS, 'Llaves entregadas', 'Ve la cámara'],
+    ['Puestos', [['Puesto', ...TITULOS, 'Llaves entregadas', 'Cámaras que ve'],
       ...armarPuestos(datos, hoy).map(p => (p.contrato
-        ? [p.numero, ...contrato(p.contrato), p.contrato.entrega?.llaves || 0, p.contrato.entrega?.camara ? 'Sí' : 'No']
+        ? [p.numero, ...contrato(p.contrato), p.contrato.entrega?.llaves || 0, datos.camaras.filter(c => p.contrato.camaras?.includes(c.id)).map(c => c.nombre).join(', ')]
         : [p.numero, 'Libre']))]],
     ['Ya salieron', [['Puesto', ...TITULOS, 'Salió el', 'Falta'],
       ...datos.contratos.filter(c => c.estado === 'terminado').sort((a, b) => b.fechaFin.localeCompare(a.fechaFin))
-        .map(c => [c.puesto, ...contrato(c), formatoFecha(c.fechaFin), llavesYCamara(pendientesDeSalida(c))])]],
+        .map(c => [c.puesto, ...contrato(c), formatoFecha(c.fechaFin), loQueFalta(c, datos.camaras)])]],
     ['Pagos', [['Fecha', 'Cliente', 'Cédula', 'Teléfono', 'Placa', 'Puesto', 'Cuota', 'Valor', 'Medio', 'Anulado'],
       ...porFecha(datos.pagos).map(p => [formatoFecha(p.fecha), ...persona(p.clienteId), formatoPlaca(p.vehiculoId), p.puesto, p.etiqueta, p.monto, p.metodo, estado(p)])]],
     ['Gastos', [['Fecha', 'Categoría', 'Descripción', 'Valor', 'Anulado'],

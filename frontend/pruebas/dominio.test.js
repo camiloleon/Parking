@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  armarPuestos, buscar, cuotasDe, enlaceWhatsApp, estadoDeuda, fechaLocal, formatoPlaca, normalizarPlaca,
-  pendientesDeSalida, porVencer, resumenFinanciero, resumenMes, saldoDe, sumarDias, sumarMeses,
+  armarPuestos, buscar, camarasPorQuitar, cuotasDe, enlaceWhatsApp, estadoDeuda, fechaLocal, formatoPlaca, normalizarPlaca,
+  llavesPorDevolver, porVencer, rangoPuestos, resumenFinanciero, resumenMes, textoPuestos, saldoDe, sumarDias, sumarMeses,
 } from '../src/datos/dominio';
 
 const contrato = (extra = {}) => ({
@@ -47,12 +47,13 @@ describe('cuotas', () => {
 it('arma los 20 puestos y su estado', () => {
   const datos = {
     puestos: [{ id: '1', numero: 1, contratoId: 'c1' }], contratos: [contrato()],
-    clientes: [{ id: 'x', nombre: 'Ana' }], vehiculos: [{ id: 'ABC123', placa: 'ABC123' }],
+    clientes: [{ id: 'x', nombre: 'Ana' }], vehiculos: [{ id: 'ABC123', placa: 'ABC123' }], camaras: [{ id: 'k', puestos: [1, 2] }],
   };
   const p = armarPuestos(datos, '2026-03-01');
   expect(p).toHaveLength(20);
   expect(p[0]).toMatchObject({ estado: 'mora', cliente: { nombre: 'Ana' } });
-  expect(p[1].estado).toBe('libre');
+  expect(p[1]).toMatchObject({ estado: 'libre', camaras: [{ id: 'k' }] });
+  expect(p[2].camaras).toEqual([]);
 });
 
 it('el resumen ignora anulados y cuenta la deuda de quienes ya se fueron', () => {
@@ -70,12 +71,28 @@ it('avisa solo las cuotas que vencen en los próximos días', () => {
   expect(porVencer(saldoDe(contrato(), '2026-02-10'), '2026-02-10')).toEqual([]);
 });
 
-it('recuerda lo que falta por devolver al salir', () => {
-  const fin = { estado: 'terminado', entrega: { llaves: 2, camara: true } };
-  expect(pendientesDeSalida(contrato({ ...fin, devolucion: { llaves: 1, camara: true } }))).toEqual({ llaves: 1, camara: false, hay: true });
-  expect(pendientesDeSalida(contrato({ ...fin, devolucion: { llaves: 2, camara: true } })).hay).toBe(false);
-  expect(pendientesDeSalida(contrato({ entrega: { llaves: 2, camara: true } })).hay).toBe(false);
-  expect(pendientesDeSalida(contrato({ estado: 'terminado' })).hay).toBe(false);
+it('cuenta las llaves sin devolver solo después de la salida', () => {
+  const entrega = { llaves: 2 };
+  expect(llavesPorDevolver(contrato({ entrega }))).toBe(0);
+  expect(llavesPorDevolver(contrato({ entrega, estado: 'terminado', devolucion: { llaves: 1 } }))).toBe(1);
+  expect(llavesPorDevolver(contrato({ estado: 'terminado' }))).toBe(0);
+});
+
+it('una cámara que ve varios puestos solo sobra si no ve el puesto actual o el cliente salió', () => {
+  const camaras = [{ id: 'a', puestos: [1, 2, 3] }, { id: 'b', puestos: [4] }];
+  const ids = extra => camarasPorQuitar(contrato({ camaras: ['a'], ...extra }), camaras).map(c => c.id);
+  expect(ids({ puesto: 1 })).toEqual([]);
+  expect(ids({ puesto: 3 })).toEqual([]);
+  expect(ids({ puesto: 4 })).toEqual(['a']);
+  expect(ids({ puesto: 1, estado: 'terminado' })).toEqual(['a']);
+  expect(ids({ puesto: 4, camaras: undefined })).toEqual([]);
+});
+
+it('resume los puestos en tramos', () => {
+  expect(rangoPuestos([5, 1, 2, 3])).toBe('1 a 3 y 5');
+  expect(rangoPuestos([1, 2])).toBe('1 y 2');
+  expect(rangoPuestos([1, 3, 10, 11, 12])).toBe('1, 3 y 10 a 12');
+  expect(textoPuestos([7])).toBe('el puesto 7');
 });
 
 describe('deuda', () => {

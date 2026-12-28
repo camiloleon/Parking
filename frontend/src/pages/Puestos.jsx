@@ -6,7 +6,7 @@ import Patio from '../components/Patio';
 import { useGuardar } from '../components/useGuardar';
 import { Hoja, Lista, MensajeError, Placa, Vacio } from '../components/ui';
 import { useDatos } from '../datos/contexto';
-import { buscar, fechaCorta, formatoPesos, pendientesDeSalida, porVencer } from '../datos/dominio';
+import { buscar, fechaCorta, camarasPorQuitar, formatoPesos, llavesPorDevolver, porVencer, textoPuestos } from '../datos/dominio';
 
 const VISIBLES = 4;
 
@@ -82,19 +82,21 @@ function Pendientes({ datos, puestos, onAbrir }) {
         id: p.contrato.id, placa: p.contrato.vehiculoId, titulo: `${p.cliente?.nombre} debe ${formatoPesos(p.saldo.totalVencido)}`,
         detalle: `Puesto ${p.numero}, venció el ${fechaCorta(p.saldo.vencidas[0].vence)}`, abrir: () => onAbrir(p.numero, 'cobrar'),
       })),
-    ...datos.contratos.map(c => ({ c, falta: pendientesDeSalida(c) })).filter(x => x.falta.hay).map(({ c, falta }) => ({
-      id: `salida-${c.id}`, placa: c.vehiculoId,
-      titulo: [
-        falta.llaves > 0 && `${clientes.get(c.clienteId)?.nombre} no ha devuelto ${falta.llaves === 1 ? 'la llave' : `${falta.llaves} llaves`}`,
-        falta.camara && (falta.llaves ? 'y conserva el acceso a la cámara' : `${clientes.get(c.clienteId)?.nombre} conserva el acceso a la cámara`),
-      ].filter(Boolean).join(' '),
-      detalle: `Salió del puesto ${c.puesto} el ${fechaCorta(c.fechaFin)}`, abrir: () => setSalida(c),
-    })),
-    ...datos.contratos.flatMap(c => (c.camarasPorQuitar || []).map(numero => ({
-      id: `camara-${c.id}-${numero}`, placa: c.vehiculoId,
-      titulo: `${clientes.get(c.clienteId)?.nombre} todavía ve la cámara del puesto ${numero}`,
-      detalle: c.estado === 'activo' ? `Ahora está en el puesto ${c.puesto}` : 'Ya salió', abrir: () => setCamara({ contrato: c, numero }),
-    }))),
+    ...datos.contratos.map(c => ({ c, llaves: llavesPorDevolver(c), camaras: camarasPorQuitar(c, datos.camaras) })).flatMap(({ c, llaves, camaras }) => {
+      const nombre = clientes.get(c.clienteId)?.nombre;
+      const detalle = c.estado === 'activo' ? `Ahora está en el puesto ${c.puesto}` : `Salió del puesto ${c.puesto} el ${fechaCorta(c.fechaFin)}`;
+      // Si debe llaves, la misma hoja sirve para quitarle también las cámaras.
+      if (llaves) {
+        return [{
+          id: `salida-${c.id}`, placa: c.vehiculoId, detalle, abrir: () => setSalida(c),
+          titulo: `${nombre} no ha devuelto ${llaves === 1 ? 'la llave' : `${llaves} llaves`}${camaras.length ? ' y todavía ve la cámara' : ''}`,
+        }];
+      }
+      return camaras.map(camara => ({
+        id: `camara-${c.id}-${camara.id}`, placa: c.vehiculoId, detalle, titulo: `${nombre} todavía ve la cámara ${camara.nombre}`,
+        abrir: () => setCamara({ contrato: c, camara }),
+      }));
+    }),
     ...ocupados.filter(p => !p.saldo.vencidas.length && p.contrato.duracion === 'mes').flatMap(p => porVencer(p.saldo).slice(0, 1).map(q => ({
       id: `vence-${p.contrato.id}`, placa: p.contrato.vehiculoId, titulo: `${p.cliente?.nombre}: cobrar ${formatoPesos(q.monto)}`,
       detalle: `Puesto ${p.numero}, vence el ${fechaCorta(q.vence)}`, abrir: () => onAbrir(p.numero, 'cobrar'),
@@ -120,14 +122,14 @@ function Pendientes({ datos, puestos, onAbrir }) {
   );
 }
 
-function QuitarCamara({ contrato, numero, nombre, onCerrar }) {
+function QuitarCamara({ contrato, camara, nombre, onCerrar }) {
   const { repo } = useDatos();
   const { guardando, error, guardar } = useGuardar();
   return (
-    <Hoja titulo={`Cámara del puesto ${numero}`} onCerrar={onCerrar}>
-      <p>{nombre} ya no ocupa el puesto {numero}. En Canny Cam, deja de compartirle esa cámara y anótalo aquí.</p>
+    <Hoja titulo={`Cámara ${camara.nombre}`} onCerrar={onCerrar}>
+      <p>{nombre} {contrato.estado === 'activo' ? `está en el puesto ${contrato.puesto}, que esta cámara no muestra,` : 'ya salió'} y todavía puede ver {camara.puestos.length ? textoPuestos(camara.puestos) : 'esta cámara'}. En Canny Cam, deja de compartírsela y anótalo aquí.</p>
       <MensajeError>{error}</MensajeError>
-      <button disabled={guardando} className="boton boton-principal" onClick={() => guardar(() => repo.quitarCamaraAnterior(contrato.id, numero), onCerrar)}>Ya le quité el acceso</button>
+      <button disabled={guardando} className="boton boton-principal" onClick={() => guardar(() => repo.marcarCamara(contrato.id, camara.id, false), onCerrar)}>Ya le quité el acceso</button>
     </Hoja>
   );
 }

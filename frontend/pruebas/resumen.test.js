@@ -5,13 +5,13 @@ const LUNES = '2026-03-16';
 const marca = dia => ({ type: 'firestore/timestamp/1.0', seconds: Date.parse(`${dia}T17:00:00Z`) / 1000, nanoseconds: 0 });
 const contrato = (id, extra) => ({
   id, clienteId: 'ana', vehiculoId: 'ABC123', puesto: 1, estado: 'activo', duracion: 'mes', fechaInicio: '2026-01-10', fechaFin: null,
-  precios: [{ desde: '2026-01-10', valor: 70000 }], cuotasPagadas: {}, movimientos: [], entrega: { llaves: 1, camara: true }, ...extra,
+  precios: [{ desde: '2026-01-10', valor: 70000 }], cuotasPagadas: {}, movimientos: [], entrega: { llaves: 1 }, camaras: ['k1'], ...extra,
 });
 const pago = (id, extra) => ({ id, clienteId: 'ana', vehiculoId: 'ABC123', puesto: 1, etiqueta: 'Enero 2026', monto: 70000, fecha: '2026-03-10', metodo: 'nequi', anulado: false, creadoEn: marca('2026-03-10'), ...extra });
 const datos = (extra = {}) => ({
   puestos: [{ id: '1', numero: 1, contratoId: 'c1' }], clientes: [{ id: 'ana', nombre: 'Ana <Ruiz>', telefono: '300' }],
   vehiculos: [{ id: 'ABC123', tipo: 'auto', color: 'rojo' }], contratos: [contrato('c1', { cuotasPagadas: { 1: 'p1' } })],
-  pagos: [], gastos: [], deudas: [], abonos: [], ...extra,
+  pagos: [], gastos: [], deudas: [], abonos: [], camaras: [{ id: 'k1', nombre: 'Entrada', puestos: [1, 2] }], ...extra,
 });
 
 describe('resumen semanal', () => {
@@ -43,12 +43,16 @@ describe('resumen semanal', () => {
     expect(r.tardios.map(p => p.id)).toEqual(['tarde']);
   });
 
-  it('reporta salidas con lo que falta devolver', () => {
+  it('reporta salidas, llaves sin devolver y cámaras por quitar', () => {
     const r = calcularResumen(datos({ puestos: [], contratos: [
-      contrato('c1', { estado: 'terminado', fechaFin: '2026-03-11', devolucion: { llaves: 0, camara: false } }),
+      contrato('c1', { estado: 'terminado', fechaFin: '2026-03-11', devolucion: { llaves: 0 } }),
+      contrato('se-movio', { puesto: 9 }), contrato('en-su-puesto', { puesto: 2 }),
     ] }), LUNES);
     expect(r.salidas).toHaveLength(1);
-    expect(correoHtml(r, { enlaceCarpeta: 'x' })).toContain('Falta entregar 1 llave y quitarle el acceso a la cámara');
+    expect(r.porDevolver.map(c => [c.id, c.falta])).toEqual([
+      ['c1', 'entregar 1 llave y quitarle el acceso a la cámara Entrada'],
+      ['se-movio', 'quitarle el acceso a la cámara Entrada'],
+    ]);
   });
 
   it('el correo no interpreta como HTML lo que se escribió en la app', () => {

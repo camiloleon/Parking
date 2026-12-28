@@ -52,7 +52,7 @@ service cloud.firestore {
           && request.resource.data.clienteId == resource.data.clienteId
           && (resource.data.estado == 'activo'
               || request.resource.data.diff(resource.data).affectedKeys()
-                   .hasOnly(['cuotasPagadas', 'devolucion', 'camarasPorQuitar', 'actualizadoEn', 'actualizadoPor']));
+                   .hasOnly(['cuotasPagadas', 'devolucion', 'camaras', 'actualizadoEn', 'actualizadoPor']));
       }
       match /pagos/{id} {
         allow create: if esAdmin() && dineroValido();
@@ -67,6 +67,11 @@ service cloud.firestore {
           && request.resource.data.nombre.size() > 0
           && request.resource.data.cuota > 0
           && request.resource.data.cuotas > 0;
+      }
+      match /camaras/{id} {
+        allow create, update: if esAdmin()
+          && request.resource.data.nombre.size() > 0
+          && request.resource.data.puestos is list;
       }
       match /abonos/{id} {
         allow create: if esAdmin() && dineroValido();
