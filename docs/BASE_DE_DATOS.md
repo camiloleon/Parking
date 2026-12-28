@@ -52,7 +52,7 @@ Desde `frontend/`:
 
 ## Cámaras
 
-Cada puesto guarda el QR de su cámara y, si existe, un enlace `https://` de video en vivo que se muestra dentro de la app. Las cámaras son Vimtag de interior; falta el modelo exacto.
+Cada puesto guarda el QR de su cámara y, si existe, un enlace `https://` de video en vivo que se muestra dentro de la app. Las cámaras son Vimtag 8310 (2.5K) y en el parqueadero no hay computador, así que se ven en la app Vimtag.
 
 Lo que se sabe (diciembre de 2026, sin probar con las cámaras del parqueadero):
 
@@ -62,4 +62,4 @@ Lo que se sabe (diciembre de 2026, sin probar con las cámaras del parqueadero):
 - Algunas Vimtag entregan ONVIF y RTSP, pero la dirección del video [cambia en cada conexión](https://github.com/home-assistant/core/issues/161942): hay que pedirla por ONVIF cada vez.
 - Otras no tienen RTSP ni ONVIF. Para la CP3 hay una [integración no oficial](https://github.com/Elleukappa/vimtag-mipc) de Home Assistant.
 
-El modelo y la versión de firmware dicen cuál de los dos caminos aplica.
+Una [lista de usuarios](https://www.ispyconnect.com/camera/vimtag) registra RTSP para la 8310, con una dirección del tipo que cambia. Apunta al camino de ONVIF, pero hay que confirmarlo con una cámara antes de comprar un equipo.

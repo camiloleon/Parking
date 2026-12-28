@@ -18,10 +18,20 @@ async function leerImagen(archivo) {
   return lienzo.toDataURL('image/jpeg', 0.9);
 }
 
+// La web no puede abrir otra app directamente. La página de la tienda sí muestra
+// el botón "Abrir" cuando ya está instalada, y si no, permite instalarla.
+function enlaceVimtag() {
+  const dispositivo = navigator.userAgent;
+  if (/android/i.test(dispositivo)) return { url: 'https://play.google.com/store/apps/details?id=com.vimtag.vimtaga', celular: true };
+  if (/iphone|ipad|ipod/i.test(dispositivo)) return { url: 'https://apps.apple.com/app/id1025437540', celular: true };
+  return { url: 'https://www.vimtag.com/device?hl=en', celular: false };
+}
+
 export default function CamaraPuesto({ puesto }) {
   const { repo } = useDatos();
   const [video, setVideo] = useState(puesto.video);
   const { guardando, error, guardar } = useGuardar();
+  const vimtag = enlaceVimtag();
   const configurada = puesto.video || puesto.camara;
 
   function subirQR(e) {
@@ -46,7 +56,12 @@ export default function CamaraPuesto({ puesto }) {
         </div>
       )}
       {!configurada && <p className="text-suave">Esta cámara todavía no está configurada. Sube el código QR que trae la cámara para tenerlo siempre a mano.</p>}
-      <a href="https://www.vimtag.com/device?hl=en" target="_blank" rel="noopener noreferrer" className="boton boton-secundario"><ExternalLink size={20} aria-hidden />Abrir Vimtag</a>
+      <div className="flex flex-col gap-2">
+        <a href={vimtag.url} target="_blank" rel="noopener noreferrer" className="boton boton-principal"><ExternalLink size={20} aria-hidden />Ver en Vimtag</a>
+        <p className="text-sm text-suave">
+          {vimtag.celular && 'En la tienda, toca Abrir. '}Ponle a cada cámara el nombre de su puesto en Vimtag (“Puesto {puesto.numero}”) para encontrarla rápido.
+        </p>
+      </div>
 
       <details open={!configurada} className="border-t border-linea pt-3">
         <summary className="font-semibold min-h-11 flex items-center text-senal underline">Configurar cámara</summary>
@@ -55,12 +70,15 @@ export default function CamaraPuesto({ puesto }) {
             {puesto.camara ? 'Cambiar código QR' : 'Subir código QR'}
             <input type="file" accept="image/*" className="sr-only" disabled={guardando} onChange={subirQR} />
           </label>
-          <form className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); guardar(() => repo.guardarVideo(puesto.numero, video)); }}>
-            <Campo titulo="Enlace del video en vivo (opcional)" ayuda="Una dirección https:// que muestre la cámara en el navegador. Con ella, el video se ve aquí mismo.">
-              <input type="url" className="campo" value={video} onChange={e => setVideo(e.target.value)} />
-            </Campo>
-            <button disabled={guardando || video === puesto.video} className="boton boton-principal">Guardar enlace</button>
-          </form>
+          <details open={!!puesto.video}>
+            <summary className="min-h-11 flex items-center text-suave underline">Video en vivo dentro de esta app (avanzado)</summary>
+            <form className="flex flex-col gap-3 pt-2" onSubmit={e => { e.preventDefault(); guardar(() => repo.guardarVideo(puesto.numero, video)); }}>
+              <Campo titulo="Enlace del video" ayuda="Una dirección https:// que muestre la cámara en el navegador. Las Vimtag no la dan por sí solas: requiere un equipo encendido en el parqueadero.">
+                <input type="url" className="campo" value={video} onChange={e => setVideo(e.target.value)} />
+              </Campo>
+              <button disabled={guardando || video === puesto.video} className="boton boton-principal">Guardar enlace</button>
+            </form>
+          </details>
         </div>
       </details>
       <MensajeError>{error}</MensajeError>
