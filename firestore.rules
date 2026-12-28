@@ -2,11 +2,14 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Administrador = cuenta con un documento en /admins/{uid}. Ese documento
-    // solo se puede crear desde la consola de Firebase.
+    // Administrador = cuenta cuyo correo es el ID de un documento en /admins,
+    // en minúsculas. Ese documento solo se crea desde la consola de Firebase.
+    function correoVerificado() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
     function esAdmin() {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return correoVerificado()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
     }
 
     function soloAnula() {
@@ -24,8 +27,8 @@ service cloud.firestore {
         && request.resource.data.anulado == false;
     }
 
-    match /admins/{uid} {
-      allow get: if request.auth != null && request.auth.uid == uid;
+    match /admins/{correo} {
+      allow get: if correoVerificado() && request.auth.token.email.lower() == correo;
     }
 
     // No hay ningún permiso `delete`: el historial no se puede borrar.

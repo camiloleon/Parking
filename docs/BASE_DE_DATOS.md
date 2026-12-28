@@ -9,11 +9,14 @@ En la [consola de Firebase](https://console.firebase.google.com/project/parksanj
 1. **Authentication > Método de acceso:** habilita Google.
 2. **Authentication > Configuración > Dominios autorizados:** agrega `camiloleon.github.io`.
 3. **Firestore Database > Reglas:** reemplaza todo por el contenido de [`firestore.rules`](../firestore.rules) y publica. Si no existe la base de datos, créala en modo de producción.
-4. Abre la app e ingresa con Google. Dirá que la cuenta no tiene acceso y mostrará un identificador.
-5. **Firestore Database > Datos:** crea la colección `admins` con un documento cuyo ID sea ese identificador. Agrega un campo cualquiera, por ejemplo `activo: true`.
-6. En la app, toca "Ya la autoricé".
+4. **Firestore Database > Datos:** crea la colección `admins`, con un documento por cada persona que va a entrar. El ID del documento es su correo de Google, en minúsculas. Agrega un campo cualquiera, por ejemplo `activo: true`.
+5. Abre la app e ingresa con Google.
 
 Para quitarle el acceso a alguien, borra su documento de `admins`.
+
+## Versión anterior
+
+Al publicar, la versión anterior del sitio queda en `/Parking/anterior/`. Lee los datos que cada navegador guardaba, así que sirve para consultarlos. La página "Más" de la app nueva también los descarga. Para volver atrás del todo, restaura en `gh-pages` el commit `621d84d`.
 
 ## Cómo se guardan los datos
 

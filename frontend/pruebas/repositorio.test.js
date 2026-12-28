@@ -24,8 +24,8 @@ beforeAll(async () => {
 afterAll(() => env.cleanup());
 beforeEach(async () => {
   await env.clearFirestore();
-  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'admins/jefe'), { activo: true }));
-  db = env.authenticatedContext('jefe').firestore();
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'admins/jefe@example.com'), { activo: true }));
+  db = env.authenticatedContext('jefe', { email: 'Jefe@example.com', email_verified: true }).firestore();
   repo = crearRepositorio(db, 'jefe');
 });
 
@@ -174,7 +174,12 @@ describe('entrega, cámara y deuda', () => {
 describe('reglas de seguridad', () => {
   it('sin permiso no se lee ni se escribe nada', async () => {
     await repo.ocuparPuesto(1, form());
-    for (const ctx of [env.unauthenticatedContext(), env.authenticatedContext('extrano')]) {
+    for (const ctx of [
+      env.unauthenticatedContext(),
+      env.authenticatedContext('extrano', { email: 'extrano@example.com', email_verified: true }),
+      // Tener el correo de un administrador sin haberlo verificado no sirve.
+      env.authenticatedContext('falso', { email: 'jefe@example.com', email_verified: false }),
+    ]) {
       const otra = ctx.firestore();
       await assertFails(getDocs(collection(otra, `${RAIZ}/clientes`)));
       await assertFails(getDoc(doc(otra, `${RAIZ}/puestos/1`)));
@@ -184,9 +189,10 @@ describe('reglas de seguridad', () => {
   });
 
   it('nadie se puede nombrar administrador desde la app', async () => {
-    const otra = env.authenticatedContext('extrano').firestore();
-    await assertFails(setDoc(doc(otra, 'admins/extrano'), { activo: true }));
-    await assertSucceeds(getDoc(doc(otra, 'admins/extrano')));
+    const otra = env.authenticatedContext('extrano', { email: 'extrano@example.com', email_verified: true }).firestore();
+    await assertFails(getDoc(doc(otra, 'admins/jefe@example.com')));
+    await assertFails(setDoc(doc(otra, 'admins/extrano@example.com'), { activo: true }));
+    await assertSucceeds(getDoc(doc(otra, 'admins/extrano@example.com')));
   });
 
   it('ni el administrador puede borrar historial o cambiar un pago', async () => {

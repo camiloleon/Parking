@@ -1,6 +1,8 @@
 // Reemplazo de Firebase en memoria para `vite --mode demo`: la app corre igual,
 // con las mismas reglas de negocio, pero sin conexión y con datos inventados.
 // Implementa solo lo que usan repositorio.js, ProveedorDatos.jsx y Login.jsx.
+const USUARIO = { uid: 'demo', email: 'demo@example.com' };
+const auth = {};
 const docs = new Map();
 const oyentes = new Set();
 let serie = 0;
@@ -36,7 +38,7 @@ export const where = (campo, _, valor) => [campo, valor];
 export const query = (c, filtro) => ({ ...c, filtro });
 export const serverTimestamp = () => Date.now();
 export const deleteField = () => BORRAR;
-export const getDoc = async ref => (ref.ruta === 'admins/demo' ? foto(ref, {}) : foto(ref));
+export const getDoc = async ref => (ref.ruta === `admins/${USUARIO.email}` ? foto(ref, {}) : foto(ref));
 export const getDocs = async c => consulta(c);
 export function onSnapshot(c, _, alCambiar) {
   const avisar = () => alCambiar(consulta(c));
@@ -55,14 +57,13 @@ export async function runTransaction(_, operacion) {
   oyentes.forEach(f => f());
 }
 
-const auth = {};
 export class GoogleAuthProvider {}
 export const getAuth = () => auth;
 export const connectAuthEmulator = () => {};
 export function onAuthStateChanged(a, alCambiar) {
   a.avisar = alCambiar;
-  queueMicrotask(() => alCambiar({ uid: 'demo' }));
+  queueMicrotask(() => alCambiar(USUARIO));
   return () => {};
 }
-export const signInWithPopup = async a => a.avisar({ uid: 'demo' });
+export const signInWithPopup = async a => a.avisar(USUARIO);
 export const signOut = async a => a.avisar(null);
