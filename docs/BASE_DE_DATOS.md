@@ -52,12 +52,12 @@ Desde `frontend/`:
 
 ## Cámaras
 
-Cada puesto guarda el QR de su cámara y, si existe, un enlace `https://` de video en vivo que se muestra dentro de la app. Las cámaras son Vimtag 8310 (2.5K) y en el parqueadero no hay computador, así que se ven en la app Vimtag.
+Cada puesto guarda el QR de su cámara y, si existe, un enlace `https://` de video en vivo que se muestra dentro de la app. Las cámaras son Vimtag 8310 (2.5K) y en el parqueadero no hay computador, así que se ven en la app Canny Cam, que es la que se usa para configurarlas.
 
 Lo que se sabe (diciembre de 2026, sin probar con las cámaras del parqueadero):
 
-- Vimtag se ve en su app y en vimtag.com. No se encontró un enlace para mostrar el video en otra página.
-- La cámara tiene una clave de invitado que se puede desactivar. Es la que conviene darle a cada cliente ([manual del P1](https://www.manualslib.com/manual/1397545/Vimtag-P1.html)).
+- Canny Cam permite compartir una cámara con otra persona ([notas de la versión](https://apps.apple.com/us/app/canny-cam/id1533623272)). No se encontró documentación de un enlace, un reproductor o una API para mostrar el video en otra página. Soporte: support@cannycam.net.
+- En la app Vimtag, la cámara tiene una clave de invitado que se puede desactivar. Falta confirmar si Canny Cam la ofrece ([manual del P1](https://www.manualslib.com/manual/1397545/Vimtag-P1.html)).
 - Para ver el video en la app hace falta un equipo encendido en la misma red de las cámaras, que convierta la señal a un formato que el navegador entienda y la publique con clave.
 - Algunas Vimtag entregan ONVIF y RTSP, pero la dirección del video [cambia en cada conexión](https://github.com/home-assistant/core/issues/161942): hay que pedirla por ONVIF cada vez.
 - Otras no tienen RTSP ni ONVIF. Para la CP3 hay una [integración no oficial](https://github.com/Elleukappa/vimtag-mipc) de Home Assistant.

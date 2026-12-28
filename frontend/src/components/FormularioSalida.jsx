@@ -42,7 +42,7 @@ export default function FormularioSalida({ contrato, cliente, saldo, onListo }) 
       {entrega.camara && (
         <Casilla marcada={d.camara} onCambiar={camara => setD(x => ({ ...x, camara }))}>
           <span className="font-semibold">Ya le quité el acceso a la cámara</span>
-          <span className="block text-sm text-suave">En la app Vimtag, entra a los ajustes de la cámara y desactiva o cambia la clave de invitado.</span>
+          <span className="block text-sm text-suave">En Canny Cam, deja de compartirle la cámara. Si tenía la clave, cámbiala.</span>
         </Casilla>
       )}
       <Campo titulo="Nota (opcional)">

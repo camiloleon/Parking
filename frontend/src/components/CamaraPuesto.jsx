@@ -20,18 +20,18 @@ async function leerImagen(archivo) {
 
 // La web no puede abrir otra app directamente. La página de la tienda sí muestra
 // el botón "Abrir" cuando ya está instalada, y si no, permite instalarla.
-function enlaceVimtag() {
+function enlaceCannyCam() {
   const dispositivo = navigator.userAgent;
-  if (/android/i.test(dispositivo)) return { url: 'https://play.google.com/store/apps/details?id=com.vimtag.vimtaga', celular: true };
-  if (/iphone|ipad|ipod/i.test(dispositivo)) return { url: 'https://apps.apple.com/app/id1025437540', celular: true };
-  return { url: 'https://www.vimtag.com/device?hl=en', celular: false };
+  if (/android/i.test(dispositivo)) return 'https://play.google.com/store/apps/details?id=com.ficam.ficama';
+  if (/iphone|ipad|ipod/i.test(dispositivo)) return 'https://apps.apple.com/app/id1533623272';
+  return null;
 }
 
 export default function CamaraPuesto({ puesto }) {
   const { repo } = useDatos();
   const [video, setVideo] = useState(puesto.video);
   const { guardando, error, guardar } = useGuardar();
-  const vimtag = enlaceVimtag();
+  const cannyCam = enlaceCannyCam();
   const configurada = puesto.video || puesto.camara;
 
   function subirQR(e) {
@@ -51,15 +51,16 @@ export default function CamaraPuesto({ puesto }) {
       {puesto.camara && (
         <div className="flex flex-col items-center gap-3 text-center">
           <img src={puesto.camara} alt={`Código QR de la cámara del puesto ${puesto.numero}`} className="w-56 h-56 object-contain border border-linea rounded-xl p-2 bg-white" />
-          <p>Escanea este código desde la app Vimtag para agregar la cámara a ese celular.</p>
-          <p className="text-suave text-sm">Al dueño del puesto dale la clave de invitado, no la de administrador: así puedes quitarle el acceso cuando se vaya.</p>
+          <p>Escanea este código desde Canny Cam para agregar la cámara a ese celular.</p>
+          <p className="text-suave text-sm">Este código es para ti. Al dueño del puesto compártele la cámara desde Canny Cam: así puedes quitarle el acceso cuando se vaya.</p>
         </div>
       )}
       {!configurada && <p className="text-suave">Esta cámara todavía no está configurada. Sube el código QR que trae la cámara para tenerlo siempre a mano.</p>}
       <div className="flex flex-col gap-2">
-        <a href={vimtag.url} target="_blank" rel="noopener noreferrer" className="boton boton-principal"><ExternalLink size={20} aria-hidden />Ver en Vimtag</a>
+        {cannyCam && <a href={cannyCam} target="_blank" rel="noopener noreferrer" className="boton boton-principal"><ExternalLink size={20} aria-hidden />Ver en Canny Cam</a>}
         <p className="text-sm text-suave">
-          {vimtag.celular && 'En la tienda, toca Abrir. '}Ponle a cada cámara el nombre de su puesto en Vimtag (“Puesto {puesto.numero}”) para encontrarla rápido.
+          {cannyCam ? 'En la tienda, toca Abrir. ' : 'Para ver esta cámara en vivo, usa Canny Cam en el celular. '}
+          Ponle a cada cámara el nombre de su puesto en Canny Cam (“Puesto {puesto.numero}”) para encontrarla rápido.
         </p>
       </div>
 
@@ -73,7 +74,7 @@ export default function CamaraPuesto({ puesto }) {
           <details open={!!puesto.video}>
             <summary className="min-h-11 flex items-center text-suave underline">Video en vivo dentro de esta app (avanzado)</summary>
             <form className="flex flex-col gap-3 pt-2" onSubmit={e => { e.preventDefault(); guardar(() => repo.guardarVideo(puesto.numero, video)); }}>
-              <Campo titulo="Enlace del video" ayuda="Una dirección https:// que muestre la cámara en el navegador. Las Vimtag no la dan por sí solas: requiere un equipo encendido en el parqueadero.">
+              <Campo titulo="Enlace del video" ayuda="Una dirección https:// que muestre la cámara en el navegador. Canny Cam no documenta una: normalmente requiere un equipo encendido en el parqueadero.">
                 <input type="url" className="campo" value={video} onChange={e => setVideo(e.target.value)} />
               </Campo>
               <button disabled={guardando || video === puesto.video} className="boton boton-principal">Guardar enlace</button>
