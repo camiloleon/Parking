@@ -44,6 +44,10 @@ Reglas que mantienen los datos coherentes:
 
 Las colecciones de la versión anterior (`puestos`, `gastos`, `novedades` y `config` en la raíz) quedan de solo lectura.
 
+## Copia semanal
+
+Cada lunes llega por correo un resumen con la copia de seguridad. Ver [RESPALDO_SEMANAL.md](RESPALDO_SEMANAL.md).
+
 ## Desarrollo
 
 Desde `frontend/`:

@@ -7,9 +7,9 @@ import {
 import {
   TOTAL_PUESTOS, cuotasDe, fechaLocal, normalizarCedula, normalizarPlaca, precioActual,
 } from './dominio';
+import { COLECCIONES, RAIZ } from './colecciones';
 
-export const RAIZ = 'parqueaderos/san-joseph';
-export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos'];
+export { RAIZ, COLECCIONES };
 
 // Error con un mensaje pensado para mostrarse en pantalla.
 export class ErrorDeNegocio extends Error {}
