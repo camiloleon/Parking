@@ -127,15 +127,32 @@ export function porVencer(saldo, hoy = fechaLocal(), dias = 5) {
   return saldo.pendientes.filter(c => !c.vencida && diasEntre(hoy, c.vence) <= dias);
 }
 
-// Lo que un cliente que ya salió todavía no ha entregado. Los contratos sin
-// registro de salida (anteriores a esta función) no generan pendientes.
-export function pendientesDeSalida(contrato) {
-  const { estado, entrega, devolucion } = contrato;
-  if (estado !== 'terminado' || !devolucion) return { llaves: 0, camara: false, hay: false };
-  const llaves = Math.max(0, (entrega?.llaves || 0) - devolucion.llaves);
-  const camara = !!entrega?.camara && !devolucion.camara;
-  return { llaves, camara, hay: llaves > 0 || camara };
+// Llaves que un cliente que ya salió todavía no ha devuelto.
+export function llavesPorDevolver({ estado, entrega, devolucion }) {
+  if (estado !== 'terminado') return 0;
+  return Math.max(0, (entrega?.llaves || 0) - (devolucion?.llaves || 0));
 }
+
+// Una cámara ve varios puestos, y el contrato guarda cuáles se le compartieron
+// al cliente. Sobran todas si ya salió, o las que no ven su puesto actual.
+export function camarasPorQuitar(contrato, camaras) {
+  return camaras.filter(c => contrato.camaras?.includes(c.id)
+    && (contrato.estado === 'terminado' || !c.puestos.includes(contrato.puesto)));
+}
+
+// [1, 2, 3, 5] -> "1 a 3 y 5"
+export function rangoPuestos(puestos) {
+  const tramos = [];
+  for (const n of [...puestos].sort((a, b) => a - b)) {
+    const ultimo = tramos.at(-1);
+    if (ultimo && n === ultimo[1] + 1) ultimo[1] = n;
+    else tramos.push([n, n]);
+  }
+  const textos = tramos.flatMap(([a, b]) => (a === b ? [a] : b === a + 1 ? [a, b] : [`${a} a ${b}`]));
+  return textos.length < 2 ? textos.join('') : `${textos.slice(0, -1).join(', ')} y ${textos.at(-1)}`;
+}
+
+export const textoPuestos = puestos => (puestos.length === 1 ? `el puesto ${puestos[0]}` : `los puestos ${rangoPuestos(puestos)}`);
 
 // ─── Deudas del parqueadero ──────────────────────────────────────────────────
 // Cuota fija mensual. `pagadasAntes` son las cuotas pagadas antes de usar la app.
@@ -169,7 +186,7 @@ export function armarPuestos(datos, hoy = fechaLocal()) {
     const numero = i + 1;
     const puesto = puestos.get(String(numero));
     const contrato = puesto?.contratoId ? contratos.get(puesto.contratoId) : null;
-    const base = { numero, camara: puesto?.camara || '', video: puesto?.video || '' };
+    const base = { numero, camaras: datos.camaras.filter(c => c.puestos.includes(numero)) };
     if (!contrato) return { ...base, estado: 'libre', contrato: null };
     const saldo = saldoDe(contrato, hoy);
     return {

@@ -24,10 +24,11 @@ Todo está bajo `parqueaderos/san-joseph/`:
 
 | Colección | Qué guarda |
 |---|---|
-| `puestos` (1 a 20) | Contrato activo, QR de la cámara y enlace de su video |
+| `puestos` (1 a 20) | Contrato activo |
 | `clientes` | Nombre, cédula y teléfono |
 | `vehiculos` (ID = placa) | Tipo, color, dueño y contrato activo |
-| `contratos` | Cliente, vehículo, puesto, fechas, precios, cambios de puesto, qué pago cubre cada cuota, y qué se entregó y se devolvió (llaves y acceso a la cámara). `camarasPorQuitar` son puestos que dejó y cuya cámara todavía ve |
+| `contratos` | Cliente, vehículo, puesto, fechas, precios, cambios de puesto, qué pago cubre cada cuota, llaves entregadas y devueltas, y las cámaras que el cliente puede ver (`camaras`) |
+| `camaras` | Nombre, QR, puestos que ve y enlace de video, si existe |
 | `pagos` | Cuota, valor, fecha, medio de pago y anulación |
 | `gastos` | Fecha, categoría, valor y anulación |
 | `deudas` | A quién, valor de la cuota, número de cuotas, primera fecha y cuotas pagadas antes de usar la app |
@@ -55,7 +56,7 @@ Desde `frontend/`:
 
 ## Cámaras
 
-Cada puesto guarda el QR de su cámara y, si existe, un enlace `https://` de video en vivo que se muestra dentro de la app. Las cámaras son Vimtag 8310 (2.5K) y en el parqueadero no hay computador, así que se ven en la app Canny Cam, que es la que se usa para configurarlas.
+Cada cámara se guarda una vez, con todos los puestos que ve. Al compartirla, el cliente también ve los puestos vecinos. Queda pendiente quitarle el acceso cuando sale, o cuando pasa a un puesto que esa cámara no ve. Una cámara puede tener un enlace `https://` de video en vivo, que se muestra dentro de la app. Las cámaras son Vimtag 8310 (2.5K) y en el parqueadero no hay computador, así que se ven en la app Canny Cam, que es la que se usa para configurarlas.
 
 Lo que se sabe (diciembre de 2026, sin probar con las cámaras del parqueadero):
 

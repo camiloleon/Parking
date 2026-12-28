@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { ArrowLeftRight, Cctv, KeyRound, LogOut, MessageCircle, Pencil, Phone } from 'lucide-react';
 import { useDatos } from '../datos/contexto';
-import { NOMBRE, cuotasDe, enlaceWhatsApp, fechaCorta, formatoPesos, formatoPlaca, precioActual } from '../datos/dominio';
-import CamaraPuesto from './CamaraPuesto';
+import { NOMBRE, camarasPorQuitar, cuotasDe, enlaceWhatsApp, fechaCorta, formatoPesos, formatoPlaca, precioActual, textoPuestos } from '../datos/dominio';
 import FormularioCobro from './FormularioCobro';
 import FormularioContrato from './FormularioContrato';
 import FormularioSalida from './FormularioSalida';
+import VistaCamara, { AccesoCamara } from './VistaCamara';
 import { useGuardar } from './useGuardar';
 import { Campo, Hoja, MensajeError, Placa } from './ui';
 
@@ -20,7 +20,7 @@ export default function HojaPuesto({ puesto, puestos, vistaInicial, onCerrar }) 
   const titulo = vista === 'ficha' || !TITULOS[vista] ? `Puesto ${puesto.numero}` : `${TITULOS[vista]}, puesto ${puesto.numero}`;
 
   let contenido;
-  if (vista === 'camara') contenido = <CamaraPuesto puesto={puesto} />;
+  if (vista === 'camara') contenido = <CamarasDelPuesto puesto={puesto} />;
   else if (!contrato) {
     contenido = vista === 'recibir'
       ? <FormularioContrato puesto={puesto} onListo={volver} />
@@ -32,6 +32,20 @@ export default function HojaPuesto({ puesto, puestos, vistaInicial, onCerrar }) 
   else contenido = <Ficha puesto={puesto} onVer={setVista} />;
 
   return <Hoja titulo={titulo} onCerrar={onCerrar}>{contenido}</Hoja>;
+}
+
+function CamarasDelPuesto({ puesto }) {
+  if (!puesto.camaras.length) return <p className="text-suave">Ninguna cámara ve este puesto. Agrégala en la sección Cámaras y marca los puestos que ve.</p>;
+  return puesto.camaras.map(c => (
+    <section key={c.id} className="flex flex-col gap-4">
+      <div>
+        <h3 className="text-lg font-extrabold">{c.nombre}</h3>
+        <p className="text-suave">Ve {textoPuestos(c.puestos)}.</p>
+      </div>
+      {puesto.contrato && <AccesoCamara camara={c} contrato={puesto.contrato} cliente={puesto.cliente} />}
+      <VistaCamara camara={c} />
+    </section>
+  ));
 }
 
 function Libre({ onRecibir, onCamara }) {
@@ -57,7 +71,7 @@ function Ficha({ puesto, onVer }) {
   const cuotas = cuotasDe(contrato).reverse();
   const entrega = [
     contrato.entrega?.llaves ? `${contrato.entrega.llaves} ${contrato.entrega.llaves === 1 ? 'llave' : 'llaves'}` : '',
-    contrato.entrega?.camara ? 'acceso a la cámara' : '',
+    contrato.camaras?.length ? 'acceso a la cámara' : '',
   ].filter(Boolean).join(' y ');
   const debe = saldo.vencidas.length > 0;
   const accion = 'flex items-center gap-3 min-h-12 w-full text-left font-semibold px-1 rounded hover:bg-piso';
@@ -127,10 +141,11 @@ function Ficha({ puesto, onVer }) {
 }
 
 function Mover({ puesto, puestos, onListo }) {
-  const { repo } = useDatos();
+  const { datos, repo } = useDatos();
   const [destino, setDestino] = useState('');
   const { guardando, error, guardar } = useGuardar();
   const otro = puestos.find(p => p.numero === Number(destino));
+  const cambios = otro ? [[puesto, otro.numero], [otro, puesto.numero]].filter(([p]) => p.contrato) : [];
   return (
     <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.moverContrato(puesto.contrato.id, Number(destino)), onListo); }}>
       <Campo titulo={`¿A qué puesto pasa ${puesto.cliente?.nombre || 'el cliente'}?`}>
@@ -142,9 +157,12 @@ function Mover({ puesto, puestos, onListo }) {
         </select>
       </Campo>
       {otro?.contrato && <p>Ese puesto está ocupado: {otro.cliente?.nombre} pasará al {puesto.numero}.</p>}
-      {otro && [puesto, otro].filter(p => p.contrato?.entrega?.camara).map(p => (
-        <p key={p.numero}>{p.cliente?.nombre} ve la cámara del puesto {p.numero}. Al cambiar, quedará pendiente quitársela y compartirle la nueva.</p>
-      ))}
+      {cambios.map(([p, a]) => {
+        const sobran = camarasPorQuitar({ ...p.contrato, puesto: a }, datos.camaras);
+        return sobran.length > 0 && (
+          <p key={p.numero}>{p.cliente?.nombre} ve la cámara {sobran.map(c => c.nombre).join(' y ')}, que no muestra el puesto {a}. Quedará pendiente quitársela.</p>
+        );
+      })}
       <MensajeError>{error}</MensajeError>
       <button disabled={guardando || !destino} className="boton boton-principal">{otro?.contrato ? 'Intercambiar puestos' : 'Cambiar de puesto'}</button>
     </form>

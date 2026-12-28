@@ -9,7 +9,7 @@ import {
 } from './dominio';
 
 export const RAIZ = 'parqueaderos/san-joseph';
-export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos'];
+export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos', 'camaras'];
 
 // Error con un mensaje pensado para mostrarse en pantalla.
 export class ErrorDeNegocio extends Error {}
@@ -34,7 +34,7 @@ function validarFormulario(f) {
     color: (f.color || '').trim(),
     tipo: f.tipo, duracion: f.duracion, fechaInicio: f.fechaInicio,
     precio: Number(f.precio),
-    entrega: { llaves: Number(f.llaves || 0), camara: !!f.camara },
+    entrega: { llaves: Number(f.llaves || 0) },
   };
   exigir(datos.nombre, 'Escribe el nombre del cliente.');
   exigir(datos.placa, 'Escribe la placa del vehículo.');
@@ -93,7 +93,7 @@ export function crearRepositorio(db, uid) {
         clienteId: rCliente.id, vehiculoId: f.placa, puesto: numero, estado: 'activo',
         duracion: f.duracion, fechaInicio: f.fechaInicio, fechaFin: null,
         precios: [{ desde: f.fechaInicio, valor: f.precio }],
-        cuotasPagadas: {}, movimientos: [], entrega: f.entrega, ...creado(),
+        cuotasPagadas: {}, movimientos: [], entrega: f.entrega, camaras: formulario.camaras || [], ...creado(),
       });
       tx.set(rPuesto, { numero, contratoId: rContrato.id, ...cambiado() }, { merge: true });
     });
@@ -138,34 +138,13 @@ export function crearRepositorio(db, uid) {
     });
   }
 
-  // La cámara es del puesto: quien se mueve deja de tener la suya y conserva,
-  // hasta que se la quiten, la del puesto que dejó.
-  function camaraAlMover(c, destino) {
-    const porQuitar = c.camarasPorQuitar || [];
-    return {
-      entrega: { llaves: c.entrega?.llaves || 0, camara: porQuitar.includes(destino) },
-      camarasPorQuitar: [...porQuitar, ...(c.entrega?.camara ? [c.puesto] : [])].filter(n => n !== destino),
-    };
-  }
-
-  // Anota si al cliente ya se le compartió la cámara de su puesto.
-  async function marcarCamara(contratoId, compartida) {
+  // Anota que a un cliente se le compartió una cámara, o que ya se le quitó.
+  async function marcarCamara(contratoId, camaraId, compartida) {
     await runTransaction(db, async tx => {
       const c = await leerContrato(tx, contratoId);
-      exigir(c.estado === 'activo', 'Este contrato ya terminó.');
-      tx.update(ref('contratos', contratoId), {
-        entrega: { llaves: c.entrega?.llaves || 0, camara: compartida }, ...cambiado(),
-      });
-    });
-  }
-
-  // Anota que ya no ve la cámara de un puesto que ocupó antes.
-  async function quitarCamaraAnterior(contratoId, puesto) {
-    await runTransaction(db, async tx => {
-      const c = await leerContrato(tx, contratoId);
-      tx.update(ref('contratos', contratoId), {
-        camarasPorQuitar: (c.camarasPorQuitar || []).filter(n => n !== puesto), ...cambiado(),
-      });
+      exigir(!compartida || c.estado === 'activo', 'Este contrato ya terminó.');
+      const otras = (c.camaras || []).filter(id => id !== camaraId);
+      tx.update(ref('contratos', contratoId), { camaras: compartida ? [...otras, camaraId] : otras, ...cambiado() });
     });
   }
 
@@ -180,7 +159,6 @@ export function crearRepositorio(db, uid) {
       const otro = otroId ? await leerContrato(tx, otroId) : null;
       const mover = (id, contrato, a) => tx.update(ref('contratos', id), {
         puesto: a,
-        ...camaraAlMover(contrato, a),
         movimientos: [...contrato.movimientos, { fecha: hoy, de: contrato.puesto, a }],
         ...cambiado(),
       });
@@ -194,10 +172,15 @@ export function crearRepositorio(db, uid) {
   const validarDevolucion = (d, entrega) => {
     const llaves = Number(d.llaves || 0);
     exigir(esCantidad(llaves) && llaves <= (entrega?.llaves || 0), 'Devolvió más llaves de las que recibió. Revisa la cantidad.');
-    return { llaves, camara: !!d.camara, nota: (d.nota || '').trim() };
+    return { llaves, nota: (d.nota || '').trim() };
   };
 
-  // `devolucion`: llaves que entregó y si ya se le quitó el acceso a la cámara.
+  const alSalir = (c, d) => ({
+    devolucion: validarDevolucion(d, c.entrega),
+    camaras: (c.camaras || []).filter(id => !(d.camarasQuitadas || []).includes(id)),
+  });
+
+  // `devolucion`: llaves que entregó y cámaras (`camarasQuitadas`) que ya no ve.
   // Lo que falte queda pendiente, pero no impide liberar el puesto.
   async function terminarContrato(contratoId, fechaFin, devolucion = {}) {
     exigir(esFecha(fechaFin), 'Elige la fecha de salida.');
@@ -206,7 +189,7 @@ export function crearRepositorio(db, uid) {
       exigir(c.estado === 'activo', 'Este contrato ya terminó.');
       exigir(fechaFin >= c.fechaInicio, 'La salida no puede ser anterior al inicio del contrato.');
       tx.update(ref('contratos', contratoId), {
-        estado: 'terminado', fechaFin, devolucion: validarDevolucion(devolucion, c.entrega), ...cambiado(),
+        estado: 'terminado', fechaFin, ...alSalir(c, devolucion), ...cambiado(),
       });
       tx.update(refPuesto(c.puesto), { contratoId: null, ...cambiado() });
       tx.update(ref('vehiculos', c.vehiculoId), { contratoId: null, ...cambiado() });
@@ -218,7 +201,7 @@ export function crearRepositorio(db, uid) {
       const c = await leerContrato(tx, contratoId);
       exigir(c.estado === 'terminado', 'Este cliente todavía ocupa el puesto.');
       tx.update(ref('contratos', contratoId), {
-        devolucion: validarDevolucion(devolucion, c.entrega), ...cambiado(),
+        ...alSalir(c, devolucion), ...cambiado(),
       });
     });
   }
@@ -329,30 +312,29 @@ export function crearRepositorio(db, uid) {
     });
   }
 
-  // Dirección de un video en vivo que el navegador pueda abrir. Vacía la quita.
-  async function guardarVideo(numero, video) {
-    const r = refPuesto(numero);
-    const enlace = (video || '').trim();
-    exigir(!enlace || /^https:\/\/[^\s/]+/.test(enlace), 'El enlace debe empezar por https://');
+  // Cada cámara se guarda una vez, con los puestos que ve. `video` es una
+  // dirección que el navegador pueda abrir; casi siempre va vacía.
+  async function guardarCamara(camaraId, f) {
+    const datos = {
+      nombre: (f.nombre || '').trim(), qr: f.qr || '', video: (f.video || '').trim(),
+      puestos: [...new Set(f.puestos)].sort((a, b) => a - b),
+    };
+    exigir(datos.nombre, 'Ponle un nombre a la cámara.');
+    exigir(camaraId || datos.puestos.length, 'Marca los puestos que ve la cámara.');
+    datos.puestos.forEach(refPuesto);
+    exigir(!datos.video || /^https:\/\/[^\s/]+/.test(datos.video), 'El enlace debe empezar por https://');
+    const r = camaraId ? ref('camaras', camaraId) : doc(col('camaras'));
     await runTransaction(db, async tx => {
-      await tx.get(r);
-      tx.set(r, { numero, video: enlace, ...cambiado() }, { merge: true });
+      const s = await tx.get(r);
+      tx.set(r, { ...datos, ...(s.exists() ? cambiado() : creado()) }, { merge: true });
     });
-  }
-
-  // La cámara es del puesto, no del cliente: se queda cuando el cliente se mueve.
-  async function guardarCamara(numero, camara) {
-    const r = refPuesto(numero);
-    await runTransaction(db, async tx => {
-      await tx.get(r);
-      tx.set(r, { numero, camara, ...cambiado() }, { merge: true });
-    });
+    return r.id;
   }
 
   return {
     ocuparPuesto, editarContrato, moverContrato, terminarContrato, actualizarDevolucion,
-    marcarCamara, quitarCamaraAnterior,
+    marcarCamara,
     registrarPagos, anularPago, registrarGasto, anularGasto,
-    guardarDeuda, registrarAbono, anularAbono, guardarCamara, guardarVideo,
+    guardarDeuda, registrarAbono, anularAbono, guardarCamara,
   };
 }

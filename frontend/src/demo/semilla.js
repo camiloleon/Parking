@@ -40,19 +40,22 @@ export async function sembrar() {
       await repo.registrarPagos(id, [c.n], { fecha, metodo: c.n % 2 ? 'nequi' : 'efectivo' }, hoy);
     }
   };
+  const camaras = [];
+  for (const [nombre, puestos] of [['Entrada', [1, 2, 3, 4, 5]], ['Fondo izquierdo', [6, 7, 8, 9, 10]], ['Portón', [11, 12, 13, 14, 15]], ['Fondo derecho', [16, 17, 18, 19]]]) {
+    camaras.push([await repo.guardarCamara(null, { nombre, puestos, qr: qrDeMuestra() }), nombre, puestos]);
+  }
   for (const [puesto, nombre, telefono, placa, color, tipo, meses, corte, sinPagar] of CLIENTES) {
     const fechaInicio = sumarMeses(sumarDias(hoy, corte), -meses);
     const precio = tipo === 'auto' ? 70000 : 80000;
-    const id = await repo.ocuparPuesto(puesto, { nombre, telefono, placa, color, tipo, duracion: 'mes', precio, fechaInicio, llaves: 1, camara: puesto % 3 !== 0 });
+    const id = await repo.ocuparPuesto(puesto, { nombre, telefono, placa, color, tipo, duracion: 'mes', precio, fechaInicio, llaves: 1, camaras: puesto % 3 ? camaras.filter(c => c[2].includes(puesto)).map(c => c[0]) : [] });
     await pagar(id, { fechaInicio, duracion: 'mes', precios: [{ desde: fechaInicio, valor: precio }] }, sinPagar);
   }
   // Un cliente que salió sin devolver la llave.
   const inicio = sumarMeses(hoy, -3);
-  const salio = await repo.ocuparPuesto(4, { nombre: 'Nelson Ortiz', telefono: '3000000004', placa: 'TGB612', color: 'gris', tipo: 'auto', duracion: 'mes', precio: 70000, fechaInicio: inicio, llaves: 1, camara: true });
+  const salio = await repo.ocuparPuesto(4, { nombre: 'Nelson Ortiz', telefono: '3000000004', placa: 'TGB612', color: 'gris', tipo: 'auto', duracion: 'mes', precio: 70000, fechaInicio: inicio, llaves: 1, camaras: [camaras[0][0]] });
   await pagar(salio, { fechaInicio: inicio, fechaFin: sumarDias(hoy, -3), duracion: 'mes', precios: [{ desde: inicio, valor: 70000 }] }, 0);
-  await repo.terminarContrato(salio, sumarDias(hoy, -3), { llaves: 0, camara: true });
+  await repo.terminarContrato(salio, sumarDias(hoy, -3), { llaves: 0, camarasQuitadas: [camaras[0][0]] });
 
-  for (const n of [1, 2, 3, 5, 6, 8, 11]) await repo.guardarCamara(n, qrDeMuestra());
   const mes = hoy.slice(0, 7);
   await repo.registrarGasto({ fecha: `${mes}-01`, categoria: 'servicio', descripcion: 'Recibo de la luz', monto: 86000 });
   await repo.registrarGasto({ fecha: hoy, categoria: 'mantenimiento', descripcion: 'Pintura para las líneas', monto: 45000 });

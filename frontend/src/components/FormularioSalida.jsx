@@ -6,17 +6,18 @@ import { Campo, Cantidad, Casilla, MensajeError } from './ui';
 
 // Sirve para la salida y, después, para completar lo que quedó sin devolver.
 export default function FormularioSalida({ contrato, cliente, saldo, onListo }) {
-  const { repo } = useDatos();
+  const { datos, repo } = useDatos();
   const yaSalio = contrato.estado === 'terminado';
-  const entrega = contrato.entrega || { llaves: 0, camara: false };
+  const entrega = contrato.entrega || { llaves: 0 };
+  const camaras = datos.camaras.filter(c => contrato.camaras?.includes(c.id));
   const [fecha, setFecha] = useState(fechaLocal);
-  const [d, setD] = useState(contrato.devolucion || { llaves: entrega.llaves, camara: false, nota: '' });
+  const [d, setD] = useState({ llaves: entrega.llaves, nota: '', ...contrato.devolucion, camarasQuitadas: [] });
   const { guardando, error, guardar } = useGuardar();
   const nombre = cliente?.nombre || 'El cliente';
   const faltan = entrega.llaves - d.llaves;
   const pendiente = [
     faltan > 0 && (faltan === 1 ? 'una llave' : `${faltan} llaves`),
-    entrega.camara && !d.camara && 'quitarle el acceso a la cámara',
+    camaras.length > d.camarasQuitadas.length && 'quitarle el acceso a la cámara',
   ].filter(Boolean).join(' y ');
 
   function enviar(e) {
@@ -39,12 +40,13 @@ export default function FormularioSalida({ contrato, cliente, saldo, onListo }) 
       {entrega.llaves > 0
         ? <Cantidad titulo="Llaves que devolvió" ayuda={`Se le entregaron ${entrega.llaves}`} max={entrega.llaves} valor={d.llaves} onCambiar={llaves => setD(x => ({ ...x, llaves }))} />
         : <p className="text-suave">No hay llaves anotadas para este cliente.</p>}
-      {entrega.camara && (
-        <Casilla marcada={d.camara} onCambiar={camara => setD(x => ({ ...x, camara }))}>
-          <span className="font-semibold">Ya le quité el acceso a la cámara</span>
-          <span className="block text-sm text-suave">En Canny Cam, deja de compartirle la cámara. Si tenía la clave, cámbiala.</span>
+      {camaras.map(c => (
+        <Casilla key={c.id} marcada={d.camarasQuitadas.includes(c.id)}
+          onCambiar={si => setD(x => ({ ...x, camarasQuitadas: si ? [...x.camarasQuitadas, c.id] : x.camarasQuitadas.filter(id => id !== c.id) }))}>
+          <span className="font-semibold">Ya le quité la cámara {c.nombre}</span>
+          <span className="block text-sm text-suave">En Canny Cam, deja de compartírsela. Si tenía la clave, cámbiala: afecta a todos los que usan esa cámara.</span>
         </Casilla>
-      )}
+      ))}
       <Campo titulo="Nota (opcional)">
         <input className="campo" value={d.nota} onChange={e => setD(x => ({ ...x, nota: e.target.value }))} />
       </Campo>
