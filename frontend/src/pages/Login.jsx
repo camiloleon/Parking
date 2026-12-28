@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
@@ -13,6 +13,8 @@ const ERRORES = {
   'auth/configuration-not-found': SIN_ACTIVAR,
   'auth/operation-not-allowed': SIN_ACTIVAR,
   'auth/unauthorized-domain': 'Falta agregar este sitio a los dominios autorizados de Firebase.',
+  'auth/network-request-failed': 'No hay conexión con Google. Puede ser el internet o un bloqueo de esta red. Prueba con otra red.',
+  'auth/popup-closed-by-user': 'La ventana de Google se cerró antes de terminar el ingreso.',
 };
 
 // Solo muestra el panel a una cuenta registrada como administradora. Las reglas
@@ -20,6 +22,8 @@ const ERRORES = {
 export default function RutaAdmin({ children }) {
   const [sesion, setSesion] = useState({ estado: 'cargando' });
   const [error, setError] = useState('');
+  const [espera, setEspera] = useState(''); // '' | 'abierta' | 'demorada'
+  const intento = useRef(0);
 
   useEffect(() => {
     let vigente = null;
@@ -39,15 +43,25 @@ export default function RutaAdmin({ children }) {
     return () => { vigente = null; cancelar(); };
   }, []);
 
+  useEffect(() => {
+    if (espera !== 'abierta') return;
+    const reloj = setTimeout(() => setEspera('demorada'), 20000);
+    return () => clearTimeout(reloj);
+  }, [espera]);
+
   async function entrar() {
+    const este = ++intento.current;
     setError('');
+    setEspera('abierta');
     try {
       await signInWithPopup(auth, new GoogleAuthProvider());
     } catch (e) {
       console.error(e);
-      if (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request') return;
-      setError(ERRORES[e.code] || 'No se pudo ingresar. Intenta de nuevo.');
+      // Si volvió a pulsar el botón, manda el intento nuevo.
+      if (este !== intento.current) return;
+      setError(ERRORES[e.code] || `No se pudo ingresar. Intenta de nuevo. (${e.code || 'error desconocido'})`);
     }
+    if (este === intento.current) setEspera('');
   }
 
   if (sesion.estado === 'cargando') return <Aviso titulo="Cargando…" />;
@@ -71,6 +85,13 @@ export default function RutaAdmin({ children }) {
   return (
     <Aviso titulo={NOMBRE} texto="Entra con la cuenta de Google autorizada para administrar el parqueadero.">
       <button onClick={entrar} className="boton boton-principal">Ingresar con Google</button>
+      {espera && (
+        <p role="status">
+          {espera === 'abierta'
+            ? 'Termina el ingreso en la ventana de Google.'
+            : 'Google está tardando. Si su ventana quedó en blanco o cargando, esta red o este equipo puede estar bloqueándola. Prueba desde tu celular con datos móviles.'}
+        </p>
+      )}
       <MensajeError>{error}</MensajeError>
     </Aviso>
   );
