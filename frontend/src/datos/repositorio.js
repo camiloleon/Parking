@@ -138,6 +138,37 @@ export function crearRepositorio(db, uid) {
     });
   }
 
+  // La cámara es del puesto: quien se mueve deja de tener la suya y conserva,
+  // hasta que se la quiten, la del puesto que dejó.
+  function camaraAlMover(c, destino) {
+    const porQuitar = c.camarasPorQuitar || [];
+    return {
+      entrega: { llaves: c.entrega?.llaves || 0, camara: porQuitar.includes(destino) },
+      camarasPorQuitar: [...porQuitar, ...(c.entrega?.camara ? [c.puesto] : [])].filter(n => n !== destino),
+    };
+  }
+
+  // Anota si al cliente ya se le compartió la cámara de su puesto.
+  async function marcarCamara(contratoId, compartida) {
+    await runTransaction(db, async tx => {
+      const c = await leerContrato(tx, contratoId);
+      exigir(c.estado === 'activo', 'Este contrato ya terminó.');
+      tx.update(ref('contratos', contratoId), {
+        entrega: { llaves: c.entrega?.llaves || 0, camara: compartida }, ...cambiado(),
+      });
+    });
+  }
+
+  // Anota que ya no ve la cámara de un puesto que ocupó antes.
+  async function quitarCamaraAnterior(contratoId, puesto) {
+    await runTransaction(db, async tx => {
+      const c = await leerContrato(tx, contratoId);
+      tx.update(ref('contratos', contratoId), {
+        camarasPorQuitar: (c.camarasPorQuitar || []).filter(n => n !== puesto), ...cambiado(),
+      });
+    });
+  }
+
   // Si el destino está ocupado, los dos clientes intercambian puesto.
   async function moverContrato(contratoId, destino, hoy = fechaLocal()) {
     const rDestino = refPuesto(destino);
@@ -149,6 +180,7 @@ export function crearRepositorio(db, uid) {
       const otro = otroId ? await leerContrato(tx, otroId) : null;
       const mover = (id, contrato, a) => tx.update(ref('contratos', id), {
         puesto: a,
+        ...camaraAlMover(contrato, a),
         movimientos: [...contrato.movimientos, { fecha: hoy, de: contrato.puesto, a }],
         ...cambiado(),
       });
@@ -319,6 +351,7 @@ export function crearRepositorio(db, uid) {
 
   return {
     ocuparPuesto, editarContrato, moverContrato, terminarContrato, actualizarDevolucion,
+    marcarCamara, quitarCamaraAnterior,
     registrarPagos, anularPago, registrarGasto, anularGasto,
     guardarDeuda, registrarAbono, anularAbono, guardarCamara, guardarVideo,
   };

@@ -105,7 +105,8 @@ export default function FormularioContrato({ puesto, onListo }) {
           </Campo>
           <Cantidad titulo="Llaves entregadas" valor={f.llaves} onCambiar={llaves => setF(x => ({ ...x, llaves }))} />
           <Casilla marcada={f.camara} onCambiar={camara => setF(x => ({ ...x, camara }))}>
-            <span className="font-semibold">Tiene acceso a la cámara</span>
+            <span className="font-semibold">Ya le compartí la cámara</span>
+            <span className="block text-sm text-suave">Se comparte desde Canny Cam. Si lo haces después, lo anotas en la cámara del puesto.</span>
           </Casilla>
         </>
       )}

@@ -24,7 +24,7 @@ Todo está bajo `parqueaderos/san-joseph/`:
 | `puestos` (1 a 20) | Contrato activo, QR de la cámara y enlace de su video |
 | `clientes` | Nombre, cédula y teléfono |
 | `vehiculos` (ID = placa) | Tipo, color, dueño y contrato activo |
-| `contratos` | Cliente, vehículo, puesto, fechas, precios, cambios de puesto, qué pago cubre cada cuota, y qué se entregó y se devolvió (llaves y acceso a la cámara) |
+| `contratos` | Cliente, vehículo, puesto, fechas, precios, cambios de puesto, qué pago cubre cada cuota, y qué se entregó y se devolvió (llaves y acceso a la cámara). `camarasPorQuitar` son puestos que dejó y cuya cámara todavía ve |
 | `pagos` | Cuota, valor, fecha, medio de pago y anulación |
 | `gastos` | Fecha, categoría, valor y anulación |
 | `deudas` | A quién, valor de la cuota, número de cuotas, primera fecha y cuotas pagadas antes de usar la app |

@@ -3,7 +3,8 @@ import { useOutletContext } from 'react-router-dom';
 import { ChevronRight, Search, X } from 'lucide-react';
 import FormularioSalida from '../components/FormularioSalida';
 import Patio from '../components/Patio';
-import { Hoja, Lista, Placa, Vacio } from '../components/ui';
+import { useGuardar } from '../components/useGuardar';
+import { Hoja, Lista, MensajeError, Placa, Vacio } from '../components/ui';
 import { useDatos } from '../datos/contexto';
 import { buscar, fechaCorta, formatoPesos, pendientesDeSalida, porVencer } from '../datos/dominio';
 
@@ -71,6 +72,7 @@ function Resultados({ datos, texto, onAbrir }) {
 function Pendientes({ datos, puestos, onAbrir }) {
   const [todos, setTodos] = useState(false);
   const [salida, setSalida] = useState(null);
+  const [camara, setCamara] = useState(null);
   const clientes = new Map(datos.clientes.map(c => [c.id, c]));
   const ocupados = puestos.filter(p => p.contrato);
   const asuntos = [
@@ -88,6 +90,11 @@ function Pendientes({ datos, puestos, onAbrir }) {
       ].filter(Boolean).join(' '),
       detalle: `Salió del puesto ${c.puesto} el ${fechaCorta(c.fechaFin)}`, abrir: () => setSalida(c),
     })),
+    ...datos.contratos.flatMap(c => (c.camarasPorQuitar || []).map(numero => ({
+      id: `camara-${c.id}-${numero}`, placa: c.vehiculoId,
+      titulo: `${clientes.get(c.clienteId)?.nombre} todavía ve la cámara del puesto ${numero}`,
+      detalle: c.estado === 'activo' ? `Ahora está en el puesto ${c.puesto}` : 'Ya salió', abrir: () => setCamara({ contrato: c, numero }),
+    }))),
     ...ocupados.filter(p => !p.saldo.vencidas.length && p.contrato.duracion === 'mes').flatMap(p => porVencer(p.saldo).slice(0, 1).map(q => ({
       id: `vence-${p.contrato.id}`, placa: p.contrato.vehiculoId, titulo: `${p.cliente?.nombre}: cobrar ${formatoPesos(q.monto)}`,
       detalle: `Puesto ${p.numero}, vence el ${fechaCorta(q.vence)}`, abrir: () => onAbrir(p.numero, 'cobrar'),
@@ -108,6 +115,19 @@ function Pendientes({ datos, puestos, onAbrir }) {
           <FormularioSalida contrato={salida} cliente={clientes.get(salida.clienteId)} onListo={() => setSalida(null)} />
         </Hoja>
       )}
+      {camara && <QuitarCamara {...camara} nombre={clientes.get(camara.contrato.clienteId)?.nombre} onCerrar={() => setCamara(null)} />}
     </section>
+  );
+}
+
+function QuitarCamara({ contrato, numero, nombre, onCerrar }) {
+  const { repo } = useDatos();
+  const { guardando, error, guardar } = useGuardar();
+  return (
+    <Hoja titulo={`Cámara del puesto ${numero}`} onCerrar={onCerrar}>
+      <p>{nombre} ya no ocupa el puesto {numero}. En Canny Cam, deja de compartirle esa cámara y anótalo aquí.</p>
+      <MensajeError>{error}</MensajeError>
+      <button disabled={guardando} className="boton boton-principal" onClick={() => guardar(() => repo.quitarCamaraAnterior(contrato.id, numero), onCerrar)}>Ya le quité el acceso</button>
+    </Hoja>
   );
 }

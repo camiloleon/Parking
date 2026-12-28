@@ -39,8 +39,19 @@ export default function CamaraPuesto({ puesto }) {
     if (archivo) guardar(async () => repo.guardarCamara(puesto.numero, await leerImagen(archivo)));
   }
 
+  const compartida = !!puesto.contrato?.entrega?.camara;
+
   return (
     <>
+      {puesto.contrato && (
+        <section className={`rounded-xl p-4 flex flex-col gap-3 ${compartida ? 'bg-bien-claro' : 'bg-piso'}`}>
+          <p><strong>{puesto.cliente?.nombre}</strong> {compartida ? 'tiene acceso a esta cámara.' : 'todavía no tiene acceso. Compártesela desde Canny Cam y anótalo aquí.'}</p>
+          <button disabled={guardando} className={`boton ${compartida ? 'boton-secundario' : 'boton-principal'}`}
+            onClick={() => guardar(() => repo.marcarCamara(puesto.contrato.id, !compartida))}>
+            {compartida ? 'Ya le quité el acceso' : 'Ya se la compartí'}
+          </button>
+        </section>
+      )}
       {puesto.video && (
         <div className="flex flex-col gap-2">
           <iframe src={puesto.video} title={`Video en vivo del puesto ${puesto.numero}`} className="w-full aspect-video rounded-xl bg-asfalto"
@@ -57,7 +68,7 @@ export default function CamaraPuesto({ puesto }) {
       )}
       {!configurada && <p className="text-suave">Esta cámara todavía no está configurada. Sube el código QR que trae la cámara para tenerlo siempre a mano.</p>}
       <div className="flex flex-col gap-2">
-        {cannyCam && <a href={cannyCam} target="_blank" rel="noopener noreferrer" className="boton boton-principal"><ExternalLink size={20} aria-hidden />Ver en Canny Cam</a>}
+        {cannyCam && <a href={cannyCam} target="_blank" rel="noopener noreferrer" className="boton boton-secundario"><ExternalLink size={20} aria-hidden />Ver en Canny Cam</a>}
         <p className="text-sm text-suave">
           {cannyCam ? 'En la tienda, toca Abrir. ' : 'Para ver esta cámara en vivo, usa Canny Cam en el celular. '}
           Ponle a cada cámara el nombre de su puesto en Canny Cam (“Puesto {puesto.numero}”) para encontrarla rápido.

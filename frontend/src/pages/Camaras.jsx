@@ -25,8 +25,11 @@ export default function Camaras() {
                   <span className="text-2xl font-extrabold leading-none">{p.numero}</span>
                   {p.contrato && <Placa placa={p.contrato.vehiculoId} className="text-sm" />}
                 </span>
-                <span className="flex items-center gap-2 font-semibold text-[.9375rem]">
-                  <Icono size={20} aria-hidden />{p.video ? 'Ver en vivo' : p.camara ? 'Ver código QR' : 'Configurar'}
+                <span>
+                  {p.contrato && <span className="block truncate text-sm">{p.contrato.entrega?.camara ? `La ve ${p.cliente?.nombre}` : 'Sin compartir'}</span>}
+                  <span className="flex items-center gap-2 font-semibold text-[.9375rem]">
+                    <Icono size={20} aria-hidden />{p.video ? 'Ver en vivo' : p.camara ? 'Ver código QR' : 'Configurar'}
+                  </span>
                 </span>
               </button>
             </li>

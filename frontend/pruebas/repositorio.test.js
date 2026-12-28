@@ -131,6 +131,23 @@ describe('entrega, cámara y deuda', () => {
     expect(await leer('contratos', id)).toMatchObject({ estado: 'terminado', devolucion: { llaves: 2, camara: true } });
   });
 
+  it('al cambiar de puesto queda pendiente quitar la cámara anterior', async () => {
+    const a = await repo.ocuparPuesto(1, form({ llaves: 1 }));
+    const b = await repo.ocuparPuesto(2, form({ cedula: '9', placa: 'XYZ999' }));
+    await repo.marcarCamara(a, true);
+    await repo.moverContrato(a, 2, HOY);
+    expect(await leer('contratos', a)).toMatchObject({ entrega: { llaves: 1, camara: false }, camarasPorQuitar: [1] });
+    expect(await leer('contratos', b)).toMatchObject({ entrega: { camara: false }, camarasPorQuitar: [] });
+    // Si vuelve antes de que se la quiten, sigue siendo la suya.
+    await repo.moverContrato(a, 1, HOY);
+    expect(await leer('contratos', a)).toMatchObject({ entrega: { camara: true }, camarasPorQuitar: [] });
+    await repo.moverContrato(a, 5, HOY);
+    await repo.terminarContrato(a, HOY, { llaves: 1 });
+    await repo.quitarCamaraAnterior(a, 1);
+    expect(await leer('contratos', a)).toMatchObject({ estado: 'terminado', camarasPorQuitar: [] });
+    await expect(repo.marcarCamara(a, true)).rejects.toThrow('ya terminó');
+  });
+
   it('el video exige https y no toca el QR', async () => {
     await repo.guardarCamara(1, 'qr-1');
     await expect(repo.guardarVideo(1, 'javascript:alert(1)')).rejects.toThrow('https');

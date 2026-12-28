@@ -142,6 +142,9 @@ function Mover({ puesto, puestos, onListo }) {
         </select>
       </Campo>
       {otro?.contrato && <p>Ese puesto está ocupado: {otro.cliente?.nombre} pasará al {puesto.numero}.</p>}
+      {otro && [puesto, otro].filter(p => p.contrato?.entrega?.camara).map(p => (
+        <p key={p.numero}>{p.cliente?.nombre} ve la cámara del puesto {p.numero}. Al cambiar, quedará pendiente quitársela y compartirle la nueva.</p>
+      ))}
       <MensajeError>{error}</MensajeError>
       <button disabled={guardando || !destino} className="boton boton-principal">{otro?.contrato ? 'Intercambiar puestos' : 'Cambiar de puesto'}</button>
     </form>

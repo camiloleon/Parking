@@ -49,7 +49,7 @@ service cloud.firestore {
           && request.resource.data.clienteId == resource.data.clienteId
           && (resource.data.estado == 'activo'
               || request.resource.data.diff(resource.data).affectedKeys()
-                   .hasOnly(['cuotasPagadas', 'devolucion', 'actualizadoEn', 'actualizadoPor']));
+                   .hasOnly(['cuotasPagadas', 'devolucion', 'camarasPorQuitar', 'actualizadoEn', 'actualizadoPor']));
       }
       match /pagos/{id} {
         allow create: if esAdmin() && dineroValido();
