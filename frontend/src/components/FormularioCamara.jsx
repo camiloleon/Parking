@@ -42,7 +42,7 @@ export default function FormularioCamara({ camara, onListo }) {
           {PUESTOS.map(n => {
             const marcado = f.puestos.includes(n);
             return (
-              <label key={n} className={`min-h-12 grid place-items-center rounded-[.6rem] border-[1.5px] font-bold cursor-pointer has-focus-visible:outline-3 outline-senal outline-offset-2 ${marcado ? 'bg-senal border-senal text-white' : 'bg-white border-[#8595a3]'}`}>
+              <label key={n} className={`min-h-12 grid place-items-center rounded-[.8rem] border-[1.5px] font-bold cursor-pointer has-focus-visible:outline-3 outline-marca outline-offset-2 ${marcado ? 'bg-marca border-marca text-white' : 'bg-white border-borde'}`}>
                 <input type="checkbox" className="sr-only" checked={marcado}
                   onChange={() => poner('puestos')(marcado ? f.puestos.filter(x => x !== n) : [...f.puestos, n])} />
                 {n}
@@ -53,7 +53,7 @@ export default function FormularioCamara({ camara, onListo }) {
       </fieldset>
       <div className="flex items-center gap-3">
         {f.qr && <img src={f.qr} alt="Código QR de la cámara" className="size-20 object-contain border border-linea rounded-lg p-1 bg-white" />}
-        <label className="boton boton-secundario flex-1 cursor-pointer has-focus-visible:outline-3 outline-senal">
+        <label className="boton boton-secundario flex-1 cursor-pointer has-focus-visible:outline-3 outline-marca">
           {f.qr ? 'Cambiar código QR' : 'Subir código QR (opcional)'}
           <input type="file" accept="image/*" className="sr-only" disabled={guardando} onChange={elegirQR} />
         </label>

@@ -34,7 +34,7 @@ export default function VistaCamara({ camara }) {
       </div>
       {camara.qr && (
         <details>
-          <summary className="font-semibold min-h-11 flex items-center text-senal underline">Código QR</summary>
+          <summary className="font-semibold min-h-11 flex items-center text-marca underline">Código QR</summary>
           <div className="flex flex-col items-center gap-3 text-center pt-2">
             <img src={camara.qr} alt={`Código QR de la cámara ${camara.nombre}`} className="w-56 h-56 object-contain border border-linea rounded-xl p-2 bg-white" />
             <p className="text-sm text-suave">Es para agregar la cámara a tu propio Canny Cam. A los clientes no les des este código: compárteles la cámara, y así puedes quitarles el acceso.</p>
@@ -58,7 +58,7 @@ export function AccesoCamara({ camara, contrato, cliente }) {
         {!tiene && vecinos.length > 0 && ` Si se la compartes, también verá ${textoPuestos(vecinos)}.`}
       </p>
       <MensajeError>{error}</MensajeError>
-      <button disabled={guardando} className="boton boton-secundario" onClick={() => guardar(() => repo.marcarCamara(contrato.id, camara.id, !tiene))}>
+      <button disabled={guardando} className="boton bg-white text-marca hover:bg-marca-claro" onClick={() => guardar(() => repo.marcarCamara(contrato.id, camara.id, !tiene))}>
         {tiene ? 'Ya le quité el acceso' : 'Ya se la compartí'}
       </button>
     </section>

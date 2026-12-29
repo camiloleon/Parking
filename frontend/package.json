@@ -18,6 +18,8 @@
   },
   "dependencies": {
     "@fontsource-variable/overpass": "^6.0.1",
+    "@fontsource-variable/red-hat-display": "^6.0.0",
+    "@fontsource-variable/red-hat-text": "^6.0.0",
     "firebase": "^12.12.1",
     "lucide-react": "^1.8.0",
     "pocketbase": "^0.26.8",

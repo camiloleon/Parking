@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { Banknote, ChevronLeft, ChevronRight, Landmark, Package, Plus, Users, Wrench, Zap } from 'lucide-react';
+import Encabezado, { Dato } from '../components/Encabezado';
 import HojaAnular from '../components/HojaAnular';
 import { useGuardar } from '../components/useGuardar';
-import { Campo, CampoDinero, Cantidad, Hoja, Lista, MensajeError, Opciones, Vacio } from '../components/ui';
+import { Campo, CampoDinero, Cantidad, Hoja, Icono, Lista, MensajeError, Opciones, Tarjeta, Vacio } from '../components/ui';
 import { useDatos } from '../datos/contexto';
 import { MEDIOS, estadoDeuda, fechaCorta, fechaLocal, formatoPesos, nombreMes, resumenMes, sumarMeses } from '../datos/dominio';
 
 const CATEGORIAS = { servicio: 'Servicios', mantenimiento: 'Mantenimiento', nomina: 'Nómina', otro: 'Otro' };
+const DIBUJOS = { pago: Banknote, abono: Landmark, servicio: Zap, mantenimiento: Wrench, nomina: Users, otro: Package };
 
 export default function Cuentas() {
   const { datos, repo } = useDatos();
@@ -17,7 +19,7 @@ export default function Cuentas() {
   const clientes = new Map(datos.clientes.map(c => [c.id, c]));
   const cambiarMes = n => setMes(sumarMeses(`${mes}-01`, n).slice(0, 7));
   const cerrar = () => setHoja(null);
-  const flecha = 'size-12 grid place-items-center rounded-full text-senal hover:bg-senal-claro disabled:opacity-30';
+  const flecha = 'size-12 grid place-items-center rounded-full hover:bg-white/15 disabled:opacity-30 focus-visible:outline-placa';
 
   const describir = m => {
     if (m.clase === 'pago') return { titulo: clientes.get(m.clienteId)?.nombre || 'Pago', detalle: m.etiqueta, anular: x => repo.anularPago(m.id, x) };
@@ -25,95 +27,100 @@ export default function Cuentas() {
     return { titulo: m.descripcion, detalle: CATEGORIAS[m.categoria] || m.categoria, anular: x => repo.anularGasto(m.id, x) };
   };
 
+  const barra = (monto, color) => monto > 0 && <span className={`block h-1.5 rounded-full mt-2 ${color}`} style={{ width: `${Math.max(2, 100 * monto / Math.max(r.entro, r.gastado, r.abonado, 1))}%` }} />;
+
   return (
-    <div className="flex flex-col gap-7">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold">Cuentas</h1>
-        <button onClick={() => setHoja({ tipo: 'gasto' })} className="boton boton-principal"><Plus size={20} aria-hidden />Anotar gasto</button>
-      </header>
-
-      <div className="grid gap-7 lg:grid-cols-2 items-start">
-        <section className="bg-hoja rounded-xl p-4">
-          <div className="flex items-center justify-between">
-            <button className={flecha} onClick={() => cambiarMes(-1)} aria-label="Mes anterior"><ChevronLeft aria-hidden /></button>
-            <h2 className="text-lg font-extrabold" aria-live="polite">{nombreMes(mes)}</h2>
-            <button className={flecha} onClick={() => cambiarMes(1)} disabled={mes >= actual} aria-label="Mes siguiente"><ChevronRight aria-hidden /></button>
-          </div>
-          <dl className="mt-2 text-lg [&>div]:flex [&>div]:justify-between [&>div]:py-1.5">
-            <div><dt>Entró</dt><dd className="font-semibold">{formatoPesos(r.entro)}</dd></div>
-            <div><dt>Gastos</dt><dd className="font-semibold">− {formatoPesos(r.gastado)}</dd></div>
-            {(datos.deudas.length > 0 || r.abonado > 0) && <div><dt>Pago de deuda</dt><dd className="font-semibold">− {formatoPesos(r.abonado)}</dd></div>}
-            <div className="border-t-2 border-tinta mt-1 text-xl font-extrabold">
-              <dt>{r.queda < 0 ? 'Faltó' : 'Quedó'}</dt><dd className={r.queda < 0 ? 'text-alerta' : 'text-bien'}>{formatoPesos(Math.abs(r.queda))}</dd>
+    <>
+      <Encabezado titulo="Cuentas" accion={<button onClick={() => setHoja({ tipo: 'gasto' })} className="boton boton-placa focus-visible:outline-white"><Plus size={20} aria-hidden />Anotar gasto</button>}>
+        <div className="flex flex-col lg:flex-row lg:items-end gap-5 lg:gap-16">
+          <div>
+            <div className="flex items-center -ml-3">
+              <button className={flecha} onClick={() => cambiarMes(-1)} aria-label="Mes anterior"><ChevronLeft aria-hidden /></button>
+              <h2 className="text-lg min-w-40 text-center" aria-live="polite">{nombreMes(mes)}</h2>
+              <button className={flecha} onClick={() => cambiarMes(1)} disabled={mes >= actual} aria-label="Mes siguiente"><ChevronRight aria-hidden /></button>
             </div>
+            <p className="text-white/75 mt-1">{r.queda < 0 ? 'Faltaron' : 'Quedaron'}</p>
+            <p className="cifra text-[2.75rem]">{formatoPesos(Math.abs(r.queda))}</p>
+          </div>
+          <dl className="grid grid-cols-3 gap-4 lg:flex-1 lg:max-w-2xl">
+            <Dato titulo="Entró">{formatoPesos(r.entro)}{barra(r.entro, 'bg-white')}</Dato>
+            <Dato titulo="Gastos">{formatoPesos(r.gastado)}{barra(r.gastado, 'bg-placa')}</Dato>
+            {(datos.deudas.length > 0 || r.abonado > 0) && <Dato titulo="Deuda">{formatoPesos(r.abonado)}{barra(r.abonado, 'bg-placa')}</Dato>}
           </dl>
-        </section>
+        </div>
+      </Encabezado>
 
-        <section className="flex flex-col gap-3">
-          <h2 className="sr-only">Deudas</h2>
+      <div className="contenido -mt-10 grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-start">
+        <section aria-label="Deudas" className="flex flex-col gap-3 lg:order-2">
           {datos.deudas.map(d => (
             <Deuda key={d.id} deuda={d} abonos={datos.abonos} onPagar={() => setHoja({ tipo: 'abono', deuda: d })} onEditar={() => setHoja({ tipo: 'deuda', deuda: d })} />
           ))}
-          <button onClick={() => setHoja({ tipo: 'deuda' })} className="boton boton-secundario">Agregar una deuda</button>
+          <button onClick={() => setHoja({ tipo: 'deuda' })} className={`min-h-13 rounded-[1.125rem] font-semibold text-marca flex items-center justify-center gap-2 ${datos.deudas.length ? 'hover:bg-marca-claro' : 'tarjeta'}`}><Plus size={20} aria-hidden />Agregar una deuda</button>
         </section>
-      </div>
 
-      <section>
-        <h2 className="text-lg font-extrabold mb-2">Movimientos de {nombreMes(mes).toLowerCase()}</h2>
-        {!r.movimientos.length ? <Vacio>No hay movimientos en este mes.</Vacio> : (
-          <Lista>
-            {r.movimientos.map(m => {
-              const x = describir(m);
-              const entra = m.clase === 'pago';
-              return (
-                <li key={m.id} className="flex items-center gap-3 pl-4 py-2">
-                  <div className="flex-1 min-w-0 py-1">
-                    <p className="font-semibold leading-tight">{x.titulo}</p>
-                    <p className="text-sm text-suave">{x.detalle}, {fechaCorta(m.fecha)}</p>
-                    {m.anulado && <p className="text-sm text-alerta">Anulado: {m.motivoAnulacion}</p>}
-                  </div>
-                  <span className={`whitespace-nowrap ${m.anulado ? 'line-through text-suave pr-4' : `font-bold ${entra ? 'text-bien' : ''}`}`}>{entra ? '+' : '−'} {formatoPesos(m.monto)}</span>
-                  {!m.anulado && (
-                    <button className="min-h-11 pl-1 pr-4 text-sm text-suave underline"
-                      onClick={() => setHoja({ tipo: 'anular', detalle: `${x.titulo}, ${formatoPesos(m.monto)}.`, fn: x.anular })}>Anular</button>
-                  )}
-                </li>
-              );
-            })}
-          </Lista>
-        )}
-      </section>
+        <Tarjeta titulo="Movimientos" detalle={nombreMes(mes)}>
+          {!r.movimientos.length ? <Vacio>No hay movimientos en este mes.</Vacio> : (
+            <Lista>
+              {r.movimientos.map(m => {
+                const x = describir(m);
+                const entra = m.clase === 'pago';
+                const Dibujo = DIBUJOS[m.clase === 'gasto' ? m.categoria : m.clase] || Package;
+                return (
+                  <li key={m.id} className="flex items-center gap-3 pl-5 py-2">
+                    <Icono tono={m.anulado ? 'neutro' : entra ? 'bien' : 'marca'}><Dibujo size={21} /></Icono>
+                    <div className="flex-1 min-w-0 py-1">
+                      <p className="font-semibold leading-snug">{x.titulo}</p>
+                      <p className="text-sm text-suave">{x.detalle}, {fechaCorta(m.fecha)}</p>
+                      {m.anulado && <p className="text-sm text-alerta">Anulado: {m.motivoAnulacion}</p>}
+                    </div>
+                    <span className={`whitespace-nowrap ${m.anulado ? 'line-through text-suave pr-5' : `cifra ${entra ? 'text-bien' : ''}`}`}>{entra ? '+' : '−'} {formatoPesos(m.monto)}</span>
+                    {!m.anulado && (
+                      <button className="min-h-11 pl-1 pr-5 text-sm text-suave underline hover:text-alerta"
+                        onClick={() => setHoja({ tipo: 'anular', detalle: `${x.titulo}, ${formatoPesos(m.monto)}.`, fn: x.anular })}>Anular</button>
+                    )}
+                  </li>
+                );
+              })}
+            </Lista>
+          )}
+        </Tarjeta>
+      </div>
 
       {hoja?.tipo === 'gasto' && <HojaGasto onCerrar={cerrar} />}
       {hoja?.tipo === 'deuda' && <HojaDeuda deuda={hoja.deuda} onCerrar={cerrar} />}
       {hoja?.tipo === 'abono' && <HojaAbono deuda={hoja.deuda} onCerrar={cerrar} />}
       {hoja?.tipo === 'anular' && <HojaAnular titulo="Anular movimiento" detalle={hoja.detalle} onAnular={hoja.fn} onCerrar={cerrar} />}
-    </div>
+    </>
   );
 }
 
 function Deuda({ deuda, abonos, onPagar, onEditar }) {
   const e = estadoDeuda(deuda, abonos);
   return (
-    <article className="bg-hoja rounded-xl p-4 flex flex-col gap-3">
+    <article className="tarjeta p-5 flex flex-col gap-4">
       <div className="flex justify-between items-start gap-3">
         <div>
-          <h3 className="text-lg font-extrabold">Deuda con {deuda.nombre}</h3>
-          <p>{e.falta > 0 ? <>Faltan <strong>{formatoPesos(e.falta)}</strong> de {formatoPesos(e.total)}</> : 'Pagada por completo'}</p>
+          <h3 className="text-lg">Deuda con {deuda.nombre}</h3>
+          {e.falta > 0
+            ? <p className="text-suave mt-1">Faltan <span className="cifra text-2xl text-tinta">{formatoPesos(e.falta)}</span> de {formatoPesos(e.total)}</p>
+            : <p className="text-bien font-semibold">Pagada por completo</p>}
         </div>
-        <button onClick={onEditar} className="min-h-11 text-senal font-semibold underline">Editar</button>
+        <button onClick={onEditar} className="min-h-11 -mt-2 text-marca font-semibold hover:underline">Editar</button>
       </div>
-      <div className="flex gap-[3px]" role="img" aria-label={`${e.cubiertas} de ${deuda.cuotas} cuotas pagadas`}>
-        {Array.from({ length: Math.min(deuda.cuotas, 60) }, (_, i) => (
-          <span key={i} className={`h-5 flex-1 rounded-[2px] ${i < e.cubiertas * Math.min(1, 60 / deuda.cuotas) ? 'bg-senal' : 'bg-linea'}`} />
-        ))}
+      <div>
+        <div className="flex gap-[3px]" role="img" aria-label={`${e.cubiertas} de ${deuda.cuotas} cuotas pagadas`}>
+          {Array.from({ length: Math.min(deuda.cuotas, 60) }, (_, i) => (
+            <span key={i} className={`h-7 flex-1 rounded-[4px] ${i < e.cubiertas * Math.min(1, 60 / deuda.cuotas) ? 'bg-marca' : 'bg-linea'}`} />
+          ))}
+        </div>
+        <p className="flex justify-between gap-3 text-sm text-suave mt-2"><span>{e.cubiertas} de {deuda.cuotas} cuotas pagadas</span><span>Termina el {fechaCorta(e.ultima)}</span></p>
       </div>
-      <p className="text-suave">
-        {e.cubiertas} de {deuda.cuotas} cuotas pagadas.
-        {e.proxima && <span className={e.atrasada ? 'text-alerta font-semibold' : ''}> {e.atrasada ? 'Atrasada desde el' : 'La próxima es el'} {fechaCorta(e.proxima)}.</span>}
-        {' '}Termina el {fechaCorta(e.ultima)}.
-      </p>
-      {e.falta > 0 && <button onClick={onPagar} className="boton boton-principal">Anotar pago de cuota</button>}
+      {e.falta > 0 && (
+        <div className="flex items-center justify-between gap-3">
+          {e.proxima && <p className="text-sm text-suave">{e.atrasada ? 'Atrasada desde el' : 'Próxima cuota'}<span className={`block text-base font-semibold ${e.atrasada ? 'text-alerta' : 'text-tinta'}`}>{fechaCorta(e.proxima)}</span></p>}
+          <button onClick={onPagar} className="boton boton-principal flex-1">Anotar pago de cuota</button>
+        </div>
+      )}
     </article>
   );
 }

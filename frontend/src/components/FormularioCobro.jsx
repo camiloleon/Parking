@@ -27,7 +27,7 @@ export default function FormularioCobro({ contrato, cliente, onListo }) {
     return (
       <>
         <div role="status" className="bg-bien-claro rounded-xl p-4">
-          <p className="text-bien text-lg font-extrabold">Pago de {formatoPesos(recibo.total)} registrado</p>
+          <p className="text-bien text-lg font-bold">Pago de {formatoPesos(recibo.total)} registrado</p>
           <p>{cliente?.nombre}, {recibo.detalle}.</p>
         </div>
         {enlace && <a href={enlace} target="_blank" rel="noopener noreferrer" className="boton boton-secundario"><MessageCircle size={20} aria-hidden />Enviar recibo por WhatsApp</a>}

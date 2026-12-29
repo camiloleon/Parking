@@ -71,7 +71,7 @@ export default function FormularioContrato({ puesto, onListo }) {
             <input required autoFocus={!contrato} autoCapitalize="characters" autoComplete="off" className="campo uppercase font-bold"
               value={f.placa} onChange={poner('placa')} onBlur={completarDesdePlaca} />
           </Campo>
-          {conocido && <p role="status" className="bg-senal-claro rounded-[.6rem] px-3 py-2">{conocido}</p>}
+          {conocido && <p role="status" className="bg-marca-claro rounded-[.8rem] px-3 py-2">{conocido}</p>}
           <Opciones titulo="Tipo" valor={f.tipo} opciones={[['auto', 'Automóvil'], ['camioneta', 'Camioneta']]} onCambiar={tipo => conTarifa({ tipo })} />
           <Campo titulo="Color y marca" ayuda="Por ejemplo: rojo, Mazda 3">
             <input className="campo" value={f.color} onChange={poner('color')} />
@@ -108,7 +108,7 @@ export default function FormularioContrato({ puesto, onListo }) {
             <Casilla key={c.id} marcada={f.camaras.includes(c.id)}
               onCambiar={si => setF(x => ({ ...x, camaras: si ? [...x.camaras, c.id] : x.camaras.filter(id => id !== c.id) }))}>
               <span className="font-semibold">Ya le compartí la cámara {c.nombre}</span>
-              <span className="block text-sm text-suave">Muestra {textoPuestos(c.puestos)}. Se comparte desde Canny Cam; si lo haces después, lo anotas en “Ver cámara”.</span>
+              <span className="block text-sm text-suave">Muestra {textoPuestos(c.puestos)}. Se comparte desde Canny Cam; si lo haces después, lo anotas en “Cámara”, en la ficha del puesto.</span>
             </Casilla>
           ))}
         </>

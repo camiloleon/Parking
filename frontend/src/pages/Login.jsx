@@ -76,7 +76,7 @@ export default function RutaAdmin({ children }) {
   if (sesion.estado === 'sin-permiso') {
     return (
       <Aviso titulo="Esta cuenta no tiene acceso" texto="Para autorizarla, crea en Firebase un documento en la colección admins. El ID del documento debe ser este correo:">
-        <code className="break-all bg-hoja rounded-lg p-3 select-all">{sesion.correo}</code>
+        <code className="break-all bg-piso rounded-lg p-3 select-all">{sesion.correo}</code>
         <button onClick={() => window.location.reload()} className="boton boton-principal">Ya la autoricé</button>
         <button onClick={() => signOut(auth)} className="boton boton-secundario">Usar otra cuenta</button>
       </Aviso>
