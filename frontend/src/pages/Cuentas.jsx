@@ -5,7 +5,7 @@ import HojaAnular from '../components/HojaAnular';
 import { useGuardar } from '../components/useGuardar';
 import { Campo, CampoDinero, Cantidad, Hoja, Icono, Lista, MensajeError, Opciones, Tarjeta, Vacio } from '../components/ui';
 import { useDatos } from '../datos/contexto';
-import { MEDIOS, estadoDeuda, fechaCorta, fechaLocal, formatoPesos, nombreMes, resumenMes, sumarMeses } from '../datos/dominio';
+import { MEDIOS, estadoDeuda, fechaCorta, fechaLocal, formatoPesos, nombreMes, primeraFechaAnotable, resumenMes, sumarMeses } from '../datos/dominio';
 
 const CATEGORIAS = { servicio: 'Servicios', mantenimiento: 'Mantenimiento', nomina: 'Nómina', otro: 'Otro' };
 const DIBUJOS = { pago: Banknote, abono: Landmark, servicio: Zap, mantenimiento: Wrench, nomina: Users, otro: Package };
@@ -140,7 +140,7 @@ function HojaGasto({ onCerrar }) {
         <Campo titulo="¿Cuánto fue?"><CampoDinero required autoFocus valor={f.monto} onCambiar={poner('monto')} /></Campo>
         <Campo titulo="¿En qué se gastó?"><input required className="campo" value={f.descripcion} onChange={e => poner('descripcion')(e.target.value)} /></Campo>
         <Opciones titulo="Tipo de gasto" valor={f.categoria} opciones={Object.entries(CATEGORIAS)} onCambiar={poner('categoria')} />
-        <Campo titulo="Fecha"><input type="date" required className="campo" value={f.fecha} onChange={e => poner('fecha')(e.target.value)} /></Campo>
+        <Campo titulo="Fecha"><input type="date" required min={primeraFechaAnotable()} max={fechaLocal()} className="campo" value={f.fecha} onChange={e => poner('fecha')(e.target.value)} /></Campo>
         <MensajeError>{error}</MensajeError>
         <button disabled={guardando} className="boton boton-principal">{guardando ? 'Guardando…' : 'Guardar gasto'}</button>
       </form>
@@ -181,7 +181,7 @@ function HojaAbono({ deuda, onCerrar }) {
       <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.registrarAbono(deuda.id, f, id), onCerrar); }}>
         <Campo titulo="¿Cuánto se pagó?" ayuda="Puede ser la cuota completa o solo una parte"><CampoDinero required valor={f.monto} onCambiar={poner('monto')} /></Campo>
         <Opciones titulo="¿Cómo se pagó?" valor={f.metodo} opciones={MEDIOS} onCambiar={poner('metodo')} />
-        <Campo titulo="Fecha del pago"><input type="date" required max={fechaLocal()} className="campo" value={f.fecha} onChange={e => poner('fecha')(e.target.value)} /></Campo>
+        <Campo titulo="Fecha del pago"><input type="date" required min={primeraFechaAnotable()} max={fechaLocal()} className="campo" value={f.fecha} onChange={e => poner('fecha')(e.target.value)} /></Campo>
         <MensajeError>{error}</MensajeError>
         <button disabled={guardando} className="boton boton-principal">{guardando ? 'Guardando…' : 'Guardar pago'}</button>
       </form>

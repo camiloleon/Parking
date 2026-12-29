@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { useDatos } from '../datos/contexto';
-import { MEDIOS, NOMBRE, enlaceWhatsApp, fechaCorta, fechaLocal, formatoPesos, formatoPlaca, saldoDe } from '../datos/dominio';
+import { MEDIOS, NOMBRE, enlaceWhatsApp, fechaCorta, fechaLocal, formatoPesos, formatoPlaca, primeraFechaAnotable, saldoDe } from '../datos/dominio';
 import { useGuardar } from './useGuardar';
 import { Campo, Casilla, MensajeError, Opciones } from './ui';
 
@@ -57,7 +57,7 @@ export default function FormularioCobro({ contrato, cliente, onListo }) {
       </fieldset>
       <Opciones titulo="¿Cómo pagó?" valor={metodo} opciones={MEDIOS} onCambiar={setMetodo} />
       <Campo titulo="Fecha del pago">
-        <input type="date" required max={fechaLocal()} className="campo" value={fecha} onChange={e => setFecha(e.target.value)} />
+        <input type="date" required min={primeraFechaAnotable()} max={fechaLocal()} className="campo" value={fecha} onChange={e => setFecha(e.target.value)} />
       </Campo>
       <MensajeError>{error}</MensajeError>
       <button disabled={guardando || !cuotas.length} className="boton boton-principal text-lg">

@@ -20,6 +20,13 @@ service cloud.firestore {
              .hasOnly(['anulado', 'motivoAnulacion', 'anuladoEn', 'anuladoPor']);
     }
 
+    function rutaPuesto(numero) {
+      return path('/databases/' + database + '/documents/parqueaderos/san-joseph/puestos/' + string(numero));
+    }
+    function contratoDelPuesto(puesto) {
+      return puesto.data.contratoId;
+    }
+
     function dineroValido() {
       return request.resource.data.monto is number
         && request.resource.data.monto > 0
@@ -47,12 +54,24 @@ service cloud.firestore {
       }
       match /contratos/{id} {
         allow create: if esAdmin() && request.resource.data.estado == 'activo';
-        // Un contrato terminado conserva su estado y sus fechas.
+        // Un contrato terminado conserva su estado y sus fechas, salvo que se
+        // deshaga la salida y vuelva a ocupar su mismo puesto.
         allow update: if esAdmin()
           && request.resource.data.clienteId == resource.data.clienteId
           && (resource.data.estado == 'activo'
               || request.resource.data.diff(resource.data).affectedKeys()
-                   .hasOnly(['cuotasPagadas', 'devolucion', 'camaras', 'actualizadoEn', 'actualizadoPor']));
+                   .hasOnly(['cuotasPagadas', 'devolucion', 'camaras', 'actualizadoEn', 'actualizadoPor'])
+              || (request.resource.data.estado == 'activo'
+                  && request.resource.data.fechaFin == null
+                  && request.resource.data.diff(resource.data).affectedKeys()
+                       .hasOnly(['estado', 'fechaFin', 'devolucion', 'actualizadoEn', 'actualizadoPor'])
+                  && contratoDelPuesto(get(rutaPuesto(resource.data.puesto))) == null
+                  && contratoDelPuesto(getAfter(rutaPuesto(resource.data.puesto))) == id));
+      }
+      match /ajustes/{id} {
+        allow create, update: if esAdmin() && id == 'cobro'
+          && request.resource.data.texto is string
+          && request.resource.data.texto.size() <= 200;
       }
       match /pagos/{id} {
         allow create: if esAdmin() && dineroValido();

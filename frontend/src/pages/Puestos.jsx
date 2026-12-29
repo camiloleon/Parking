@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { Check, ChevronRight, Search, X } from 'lucide-react';
 import Encabezado, { Dato } from '../components/Encabezado';
+import FormularioCobro from '../components/FormularioCobro';
 import FormularioSalida from '../components/FormularioSalida';
+import HojaSalida from '../components/HojaSalida';
 import Patio from '../components/Patio';
 import { useGuardar } from '../components/useGuardar';
 import { Etiqueta, Hoja, Icono, Lista, MensajeError, Placa, Tarjeta, Vacio } from '../components/ui';
 import { useDatos } from '../datos/contexto';
-import { buscar, fechaCorta, camarasPorQuitar, formatoPesos, llavesPorDevolver, porVencer, resumenFinanciero, textoPuestos } from '../datos/dominio';
+import { buscar, fechaCorta, camarasPorQuitar, formatoPesos, llavesPorDevolver, porVencer, resumenFinanciero, saldoDe, textoPuestos } from '../datos/dominio';
 
 const VISIBLES = 4;
 const hoyEnPalabras = () => new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -72,13 +74,14 @@ function Fila({ placa, titulo, detalle, etiqueta, tono, onClick }) {
 }
 
 function Resultados({ datos, texto, onAbrir }) {
+  const [salio, setSalio] = useState(null);
   const lista = buscar(datos, texto);
   if (!lista.length) return <section className="tarjeta"><Vacio>Nadie coincide con “{texto.trim()}”. Prueba con parte de la placa o del nombre.</Vacio></section>;
   return (
-    <section className="tarjeta overflow-hidden"><Lista>
+    <section className="tarjeta overflow-hidden">{salio && <HojaSalida contratoId={salio} onCerrar={() => setSalio(null)} />}<Lista>
       {lista.map(({ contrato: c, cliente }) => (c.estado === 'activo'
         ? <Fila key={c.id} placa={c.vehiculoId} titulo={cliente?.nombre} detalle={`Puesto ${c.puesto}`} onClick={() => onAbrir(c.puesto)} />
-        : <Fila key={c.id} placa={c.vehiculoId} titulo={cliente?.nombre}
+        : <Fila key={c.id} placa={c.vehiculoId} titulo={cliente?.nombre} onClick={() => setSalio(c.id)}
             detalle={`Salió el ${fechaCorta(c.fechaFin)}, estaba en el puesto ${c.puesto}${cliente?.telefono ? `. Tel. ${cliente.telefono}` : ''}`} />))}
     </Lista></section>
   );
@@ -89,6 +92,7 @@ function Pendientes({ datos, puestos, onAbrir }) {
   const [todos, setTodos] = useState(false);
   const [salida, setSalida] = useState(null);
   const [camara, setCamara] = useState(null);
+  const [cobro, setCobro] = useState(null);
   const clientes = new Map(datos.clientes.map(c => [c.id, c]));
   const ocupados = puestos.filter(p => p.contrato);
   const asuntos = [
@@ -97,6 +101,12 @@ function Pendientes({ datos, puestos, onAbrir }) {
       .map(p => ({
         id: p.contrato.id, placa: p.contrato.vehiculoId, titulo: p.cliente?.nombre, tono: 'alerta', etiqueta: `Debe ${formatoPesos(p.saldo.totalVencido)}`,
         detalle: `Puesto ${p.numero}, venció el ${fechaCorta(p.saldo.vencidas[0].vence)}`, abrir: () => onAbrir(p.numero, 'cobrar'),
+      })),
+    // Irse no borra la deuda.
+    ...datos.contratos.filter(c => c.estado === 'terminado').map(c => ({ c, debe: saldoDe(c).total })).filter(x => x.debe > 0)
+      .map(({ c, debe }) => ({
+        id: `deuda-${c.id}`, placa: c.vehiculoId, titulo: clientes.get(c.clienteId)?.nombre, tono: 'alerta', etiqueta: `Debe ${formatoPesos(debe)}`,
+        detalle: `Ya salió, el ${fechaCorta(c.fechaFin)}`, abrir: () => setCobro(c),
       })),
     ...datos.contratos.map(c => ({ c, llaves: llavesPorDevolver(c), camaras: camarasPorQuitar(c, datos.camaras) })).flatMap(({ c, llaves, camaras }) => {
       const nombre = clientes.get(c.clienteId)?.nombre;
@@ -130,6 +140,11 @@ function Pendientes({ datos, puestos, onAbrir }) {
       {salida && (
         <Hoja titulo="Completar la salida" onCerrar={() => setSalida(null)}>
           <FormularioSalida contrato={salida} cliente={clientes.get(salida.clienteId)} onListo={() => setSalida(null)} />
+        </Hoja>
+      )}
+      {cobro && (
+        <Hoja titulo={`Cobrar a ${clientes.get(cobro.clienteId)?.nombre}`} onCerrar={() => setCobro(null)}>
+          <FormularioCobro contrato={datos.contratos.find(c => c.id === cobro.id)} cliente={clientes.get(cobro.clienteId)} onListo={() => setCobro(null)} />
         </Hoja>
       )}
       {camara && <QuitarCamara {...camara} nombre={clientes.get(camara.contrato.clienteId)?.nombre} onCerrar={() => setCamara(null)} />}

@@ -85,6 +85,19 @@ export function precioEn(precios, fecha) {
   return (vigentes.length ? vigentes[vigentes.length - 1] : precios[0]).valor;
 }
 
+// Precios de un contrato después de editarlo. Lo que ya se debía conserva su
+// valor: el nuevo rige desde hoy, salvo que se pida corregirlo desde el inicio.
+export function preciosAlEditar(contrato, { precio, fechaInicio, duracion, precioDesde }, hoy = fechaLocal()) {
+  if (duracion !== contrato.duracion || precioDesde === 'inicio') return [{ desde: fechaInicio, valor: precio }];
+  let { precios } = contrato;
+  if (fechaInicio !== contrato.fechaInicio) {
+    precios = [{ desde: fechaInicio, valor: precioEn(precios, fechaInicio) }, ...precios.filter(p => p.desde > fechaInicio)];
+  }
+  if (precio === precios.at(-1).valor) return precios;
+  const desde = fechaInicio > hoy ? fechaInicio : hoy;
+  return [...precios.filter(p => p.desde < desde), { desde, valor: precio }];
+}
+
 export const precioActual = contrato => contrato.precios[contrato.precios.length - 1].valor;
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
@@ -120,6 +133,44 @@ export function saldoDe(contrato, hoy = fechaLocal()) {
   const vencidas = pendientes.filter(c => c.vencida);
   const suma = lista => lista.reduce((s, c) => s + c.monto, 0);
   return { pendientes, vencidas, total: suma(pendientes), totalVencido: suma(vencidas) };
+}
+
+// Qué pasa con una fecha de inicio lejana, que casi siempre es un error al
+// escribirla. Devuelve null si la fecha no llama la atención.
+export function avisoDeInicio({ fechaInicio, duracion, precio }, hoy = fechaLocal()) {
+  if (!fechaInicio || !inicioPosible(fechaInicio, hoy)) return null;
+  const dias = diasEntre(fechaInicio, hoy);
+  if (dias < -60) return `Empieza dentro de ${-dias} días. Hasta entonces no se le cobra nada.`;
+  if (dias <= 60) return null;
+  const { pendientes, total } = saldoDe({ fechaInicio, duracion, precios: [{ desde: fechaInicio, valor: Number(precio) || 0 }] }, hoy);
+  return `Con esa fecha quedan ${pendientes.length} cuotas por cobrar, ${formatoPesos(total)} en total.`;
+}
+
+export const inicioPosible = (fecha, hoy = fechaLocal()) => fecha >= sumarMeses(hoy, -120) && fecha <= sumarMeses(hoy, 12);
+
+// Los gastos y los pagos se anotan con fecha de hoy o del último año.
+export const primeraFechaAnotable = (hoy = fechaLocal()) => sumarDias(sumarMeses(hoy, -12), 1);
+
+// Lo que un cliente quedó debiendo de contratos que ya terminaron. Sin cédula,
+// el mismo nombre con la misma placa se toma como la misma persona.
+export function deudaAnterior(datos, { clienteId, vehiculoId, nombre }, hoy = fechaLocal()) {
+  const nombres = new Map(datos.clientes.map(c => [c.id, sinTildes(c.nombre)]));
+  return datos.contratos
+    .filter(c => c.estado === 'terminado' && (c.clienteId === clienteId
+      || (c.vehiculoId === vehiculoId && !!nombre && nombres.get(c.clienteId) === sinTildes(nombre))))
+    .reduce((s, c) => s + saldoDe(c, hoy).total, 0);
+}
+
+// Pide solo lo vencido. Si no hay nada vencido, recuerda la próxima cuota.
+export function mensajeDeCobro({ cliente, contrato, saldo }, datosDePago = '', hoy = fechaLocal()) {
+  const saludo = `Hola ${cliente?.nombre || ''}, te escribo de ${NOMBRE}.`;
+  if (!saldo.total) return saludo;
+  const lugar = `del puesto ${contrato.puesto}, placa ${formatoPlaca(contrato.vehiculoId)}`;
+  const [proxima] = saldo.pendientes;
+  const texto = saldo.vencidas.length
+    ? `Tienes pendiente ${formatoPesos(saldo.totalVencido)} ${lugar}: ${saldo.vencidas.map(c => `${c.etiqueta.toLowerCase()} (venció el ${fechaCorta(c.vence, hoy)})`).join(', ')}.`
+    : `Te recuerdo que la cuota de ${proxima.etiqueta.toLowerCase()} ${lugar}, por ${formatoPesos(proxima.monto)}, vence el ${fechaCorta(proxima.vence, hoy)}.`;
+  return [saludo, texto, datosDePago && `Puedes pagar así: ${datosDePago.replace(/\.$/, '')}.`, 'Gracias.'].filter(Boolean).join(' ');
 }
 
 // Cuota sin pagar que vence entre hoy y los próximos días.

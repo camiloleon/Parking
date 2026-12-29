@@ -53,11 +53,12 @@ export async function sembrar() {
   // Un cliente que salió sin devolver la llave.
   const inicio = sumarMeses(hoy, -3);
   const salio = await repo.ocuparPuesto(4, { nombre: 'Nelson Ortiz', telefono: '3000000004', placa: 'TGB612', color: 'gris', tipo: 'auto', duracion: 'mes', precio: 70000, fechaInicio: inicio, llaves: 1, camaras: [camaras[0][0]] });
-  await pagar(salio, { fechaInicio: inicio, fechaFin: sumarDias(hoy, -3), duracion: 'mes', precios: [{ desde: inicio, valor: 70000 }] }, 0);
+  await pagar(salio, { fechaInicio: inicio, fechaFin: sumarDias(hoy, -3), duracion: 'mes', precios: [{ desde: inicio, valor: 70000 }] }, 1);
   await repo.terminarContrato(salio, sumarDias(hoy, -3), { llaves: 0, camarasQuitadas: [camaras[0][0]] });
 
   const mes = hoy.slice(0, 7);
   await repo.registrarGasto({ fecha: `${mes}-01`, categoria: 'servicio', descripcion: 'Recibo de la luz', monto: 86000 }, 'gasto-1');
   await repo.registrarGasto({ fecha: hoy, categoria: 'mantenimiento', descripcion: 'Pintura para las líneas', monto: 45000 }, 'gasto-2');
+  await repo.guardarDatosDePago('Nequi 300 000 0000');
   await repo.guardarDeuda(null, { nombre: 'el banco', cuota: 300000, cuotas: 20, primeraFecha: sumarMeses(`${mes}-05`, -7), pagadasAntes: 8 });
 }

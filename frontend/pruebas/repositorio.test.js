@@ -112,7 +112,7 @@ describe('operaciones', () => {
   });
 
   it('los gastos se anulan, no se borran', async () => {
-    await repo.registrarGasto({ fecha: HOY, categoria: 'otro', descripcion: 'Bombillo', monto: '12000' }, 'g');
+    await repo.registrarGasto({ fecha: HOY, categoria: 'otro', descripcion: 'Bombillo', monto: '12000' }, 'g', HOY);
     const [g] = await listar('gastos');
     await repo.anularGasto(g.id, 'repetido');
     expect(await listar('gastos')).toMatchObject([{ anulado: true, monto: 12000 }]);
@@ -176,10 +176,10 @@ describe('nada se duplica ni se pisa', () => {
   const gasto = { fecha: HOY, categoria: 'otro', descripcion: 'Bombillo', monto: '12000' };
 
   it('repetir el mismo gasto o abono no lo guarda dos veces', async () => {
-    await repo.registrarGasto(gasto, 'g1');
-    await repo.registrarGasto(gasto, 'g1');
+    await repo.registrarGasto(gasto, 'g1', HOY);
+    await repo.registrarGasto(gasto, 'g1', HOY);
     expect(await listar('gastos')).toHaveLength(1);
-    await expect(repo.registrarGasto({ ...gasto, monto: '15000' }, 'g1')).rejects.toThrow('ya quedó guardado');
+    await expect(repo.registrarGasto({ ...gasto, monto: '15000' }, 'g1', HOY)).rejects.toThrow('ya quedó guardado');
 
     await repo.guardarDeuda('d1', { nombre: 'Prueba', cuota: 1000, cuotas: 10, primeraFecha: '2026-01-01', pagadasAntes: 0 });
     const abono = { monto: 1000, fecha: HOY, metodo: 'nequi' };
@@ -190,8 +190,8 @@ describe('nada se duplica ni se pisa', () => {
   });
 
   it('dos gastos iguales pero distintos sí se guardan los dos', async () => {
-    await repo.registrarGasto(gasto, 'g1');
-    await repo.registrarGasto(gasto, 'g2');
+    await repo.registrarGasto(gasto, 'g1', HOY);
+    await repo.registrarGasto(gasto, 'g2', HOY);
     expect(await listar('gastos')).toHaveLength(2);
   });
 
@@ -221,6 +221,69 @@ describe('nada se duplica ni se pisa', () => {
     const k = await repo.guardarCamara(null, c);
     await repo.guardarCamara(k, { ...c, puestos: [1, 2] }, c);
     await expect(repo.guardarCamara(k, { ...c, nombre: 'Fondo' }, c)).rejects.toThrow('Otra persona');
+  });
+});
+
+describe('salidas, precios y fechas', () => {
+  it('no acepta una salida futura', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await expect(repo.terminarContrato(id, '2027-03-05', {}, HOY)).rejects.toThrow('futura');
+    expect((await leer('puestos', 1)).contratoId).toBe(id);
+  });
+
+  it('deshacer la salida devuelve el contrato con sus pagos', async () => {
+    const id = await repo.ocuparPuesto(1, form({ llaves: 1 }));
+    await pagar(id, [1]);
+    await expect(repo.deshacerSalida(id)).rejects.toThrow('todavía ocupa');
+    await repo.terminarContrato(id, HOY, { llaves: 1 }, HOY);
+    await repo.deshacerSalida(id);
+    const c = await leer('contratos', id);
+    expect(c).toMatchObject({ estado: 'activo', fechaFin: null, devolucion: null });
+    expect(Object.keys(c.cuotasPagadas)).toEqual(['1']);
+    expect((await leer('puestos', 1)).contratoId).toBe(id);
+    expect((await leer('vehiculos', 'ABC123')).contratoId).toBe(id);
+  });
+
+  it('no se deshace si el puesto o el carro ya están ocupados', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await repo.terminarContrato(id, HOY, {}, HOY);
+    const b = await repo.ocuparPuesto(1, form({ cedula: '9', placa: 'XYZ999' }));
+    await expect(repo.deshacerSalida(id)).rejects.toThrow('otro cliente');
+    await repo.terminarContrato(b, HOY, {}, HOY);
+    await repo.ocuparPuesto(2, form());
+    await expect(repo.deshacerSalida(id)).rejects.toThrow('otro puesto');
+  });
+
+  it('las reglas no dejan reactivar un contrato sin su puesto, ni cambiarle otras cosas', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await repo.terminarContrato(id, HOY, {}, HOY);
+    const r = doc(db, `${RAIZ}/contratos/${id}`);
+    await assertFails(updateDoc(r, { estado: 'activo', fechaFin: null }));
+    await assertFails(updateDoc(r, { fechaFin: '2026-02-01' }));
+  });
+
+  it('subir el precio sin pagos no cambia lo que ya se debía', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await repo.editarContrato(id, form({ precio: 90000 }), form(), HOY);
+    expect((await leer('contratos', id)).precios).toEqual([{ desde: '2026-01-10', valor: 70000 }, { desde: HOY, valor: 90000 }]);
+    await repo.editarContrato(id, form({ precio: 80000, precioDesde: 'inicio' }), form({ precio: 90000 }), HOY);
+    expect((await leer('contratos', id)).precios).toEqual([{ desde: '2026-01-10', valor: 80000 }]);
+  });
+
+  it('rechaza gastos, pagos e inicios con el año equivocado', async () => {
+    const gasto = { categoria: 'otro', descripcion: 'x', monto: 1 };
+    await expect(repo.registrarGasto({ ...gasto, fecha: '2027-03-15' }, 'a', HOY)).rejects.toThrow('futura');
+    await expect(repo.registrarGasto({ ...gasto, fecha: '2025-03-15' }, 'a', HOY)).rejects.toThrow('más de un año');
+    await expect(repo.ocuparPuesto(1, form({ fechaInicio: '0026-01-10' }))).rejects.toThrow('Revisa el año');
+    const id = await repo.ocuparPuesto(1, form());
+    await expect(repo.registrarPagos(id, [1], { fecha: '2006-03-05', metodo: 'nequi' }, HOY)).rejects.toThrow('más de un año');
+  });
+
+  it('los datos para pagar se guardan sin pisar los de otra persona', async () => {
+    await repo.guardarDatosDePago('Nequi 300', '');
+    expect(await leer('ajustes', 'cobro')).toMatchObject({ texto: 'Nequi 300' });
+    await expect(repo.guardarDatosDePago('Otra', '')).rejects.toThrow('Otra persona');
+    await assertFails(setDoc(doc(db, `${RAIZ}/ajustes/otro`), { texto: 'x' }));
   });
 });
 

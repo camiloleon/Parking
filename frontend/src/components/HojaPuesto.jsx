@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeftRight, Cctv, KeyRound, LogOut, MessageCircle, Pencil, Phone } from 'lucide-react';
 import { useDatos } from '../datos/contexto';
-import { NOMBRE, camarasPorQuitar, cuotasDe, enlaceWhatsApp, fechaCorta, formatoPesos, formatoPlaca, precioActual, textoPuestos } from '../datos/dominio';
+import { camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, fechaCorta, formatoPesos, mensajeDeCobro, precioActual, textoPuestos } from '../datos/dominio';
 import Carro from './Carro';
 import FormularioCobro from './FormularioCobro';
 import FormularioContrato from './FormularioContrato';
@@ -29,7 +29,7 @@ export default function HojaPuesto({ puesto, puestos, vistaInicial, onCerrar }) 
   } else if (vista === 'cobrar') contenido = <FormularioCobro contrato={contrato} cliente={puesto.cliente} onListo={volver} />;
   else if (vista === 'editar') contenido = <FormularioContrato puesto={puesto} onListo={volver} />;
   else if (vista === 'mover') contenido = <Mover puesto={puesto} puestos={puestos} onListo={onCerrar} />;
-  else if (vista === 'salida') contenido = <FormularioSalida contrato={contrato} cliente={puesto.cliente} saldo={puesto.saldo} onListo={onCerrar} />;
+  else if (vista === 'salida') contenido = <FormularioSalida contrato={contrato} cliente={puesto.cliente} onListo={onCerrar} />;
   else contenido = <Ficha puesto={puesto} onVer={setVista} />;
 
   return <Hoja titulo={titulo} onCerrar={onCerrar}>{contenido}</Hoja>;
@@ -62,16 +62,12 @@ function Libre({ numero, onRecibir, onCamara }) {
   );
 }
 
-function mensajeDeCobro(puesto) {
-  const { cliente, contrato, saldo } = puesto;
-  const cuotas = saldo.pendientes.map(c => c.etiqueta.toLowerCase()).join(', ');
-  return `Hola ${cliente?.nombre || ''}, te escribo de ${NOMBRE}. Tienes pendiente ${formatoPesos(saldo.total)} (${cuotas}) del puesto ${contrato.puesto}, placa ${formatoPlaca(contrato.vehiculoId)}. Gracias.`;
-}
-
 function Ficha({ puesto, onVer }) {
+  const { datos } = useDatos();
   const { cliente, vehiculo, contrato, saldo } = puesto;
+  const deudaVieja = deudaAnterior(datos, { ...contrato, nombre: cliente?.nombre });
   const telefono = (cliente?.telefono || '').replace(/[^\d+]/g, '');
-  const whatsapp = enlaceWhatsApp(telefono, saldo.total ? mensajeDeCobro(puesto) : `Hola ${cliente?.nombre || ''}, te escribo de ${NOMBRE}.`);
+  const whatsapp = enlaceWhatsApp(telefono, mensajeDeCobro(puesto, datos.ajustes.find(a => a.id === 'cobro')?.texto));
   const cuotas = cuotasDe(contrato).reverse();
   const entrega = [
     contrato.entrega?.llaves ? `${contrato.entrega.llaves} ${contrato.entrega.llaves === 1 ? 'llave' : 'llaves'}` : '',
@@ -107,6 +103,8 @@ function Ficha({ puesto, onVer }) {
         </div>
         {saldo.total > 0 && <button onClick={() => onVer('cobrar')} className="boton boton-principal">Cobrar</button>}
       </section>
+
+      {deudaVieja > 0 && <p className="bg-alerta-claro rounded-2xl p-4"><strong className="text-alerta">Además debe {formatoPesos(deudaVieja)} de un contrato anterior.</strong> Se cobra en la sección Cobros.</p>}
 
       {telefono && (
         <div className="grid grid-cols-2 gap-2">

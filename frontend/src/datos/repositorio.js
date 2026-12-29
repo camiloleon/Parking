@@ -5,16 +5,23 @@ import {
   collection, deleteField, doc, getDocs, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 import {
-  TOTAL_PUESTOS, cuotasDe, fechaLocal, normalizarCedula, normalizarPlaca, precioActual,
+  TOTAL_PUESTOS, cuotasDe, fechaLocal, inicioPosible, normalizarCedula, normalizarPlaca, precioActual, preciosAlEditar, primeraFechaAnotable,
 } from './dominio';
 
 export const RAIZ = 'parqueaderos/san-joseph';
-export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos', 'camaras'];
+export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos', 'camaras', 'ajustes'];
 
 // Error con un mensaje pensado para mostrarse en pantalla.
 export class ErrorDeNegocio extends Error {}
 const exigir = (condicion, mensaje) => { if (!condicion) throw new ErrorDeNegocio(mensaje); };
 const esFecha = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '');
+
+function exigirFechaDeMovimiento(fecha, hoy, que) {
+  exigir(esFecha(fecha), `Elige la fecha del ${que}.`);
+  exigir(fecha <= hoy, `La fecha del ${que} no puede ser futura.`);
+  exigir(fecha >= primeraFechaAnotable(hoy), `La fecha del ${que} es de hace más de un año. Revisa el año.`);
+}
+const exigirInicioPosible = (fecha, hoy) => exigir(inicioPosible(fecha, hoy), 'Revisa el año de la fecha de inicio.');
 
 const soloCampos = (doc, campos) => Object.fromEntries(Object.keys(campos).map(k => [k, doc[k]]));
 const esCantidad = n => Number.isInteger(n) && n >= 0;
@@ -88,8 +95,9 @@ export function crearRepositorio(db, uid) {
 
   // Un cliente que vuelve (misma cédula) o un carro conocido (misma placa)
   // reutilizan su registro, y así conservan el historial.
-  async function ocuparPuesto(numero, formulario) {
+  async function ocuparPuesto(numero, formulario, hoy = fechaLocal()) {
     const f = validarFormulario(formulario);
+    exigirInicioPosible(f.fechaInicio, hoy);
     const clienteExistente = await clientePorCedula(f.cedula);
     const rPuesto = refPuesto(numero);
     const rVehiculo = ref('vehiculos', f.placa);
@@ -149,13 +157,8 @@ export function crearRepositorio(db, uid) {
       const tienePagos = Object.keys(c.cuotasPagadas).length > 0;
       exigir(!tienePagos || (f.fechaInicio === c.fechaInicio && f.duracion === c.duracion),
         'Este contrato ya tiene pagos: no se puede cambiar la fecha de inicio ni la modalidad.');
-      let precios = c.precios;
-      if (!tienePagos) {
-        precios = [{ desde: f.fechaInicio, valor: f.precio }];
-      } else if (f.precio !== precioActual(c)) {
-        // El precio nuevo rige para las cuotas que empiecen desde hoy.
-        precios = [...c.precios.filter(p => p.desde < hoy), { desde: hoy, valor: f.precio }];
-      }
+      if (f.fechaInicio !== c.fechaInicio) exigirInicioPosible(f.fechaInicio, hoy);
+      const precios = preciosAlEditar(c, { ...f, precioDesde: tienePagos ? 'hoy' : formulario.precioDesde }, hoy);
 
       if (cambiaPlaca) tx.update(ref('vehiculos', c.vehiculoId), { contratoId: null, ...cambiado() });
       tx.set(rVehiculo, {
@@ -216,8 +219,9 @@ export function crearRepositorio(db, uid) {
 
   // `devolucion`: llaves que entregó y cámaras (`camarasQuitadas`) que ya no ve.
   // Lo que falte queda pendiente, pero no impide liberar el puesto.
-  async function terminarContrato(contratoId, fechaFin, devolucion = {}) {
+  async function terminarContrato(contratoId, fechaFin, devolucion = {}, hoy = fechaLocal()) {
     exigir(esFecha(fechaFin), 'Elige la fecha de salida.');
+    exigir(fechaFin <= hoy, 'La fecha de salida no puede ser futura. Regístrala el día en que se vaya.');
     await runTransaction(db, async tx => {
       const c = await leerContrato(tx, contratoId);
       exigir(c.estado === 'activo', 'Este contrato ya terminó.');
@@ -227,6 +231,23 @@ export function crearRepositorio(db, uid) {
       });
       tx.update(refPuesto(c.puesto), { contratoId: null, ...cambiado() });
       tx.update(ref('vehiculos', c.vehiculoId), { contratoId: null, ...cambiado() });
+    });
+  }
+
+  // Una salida registrada por error se deshace si el puesto y el carro siguen
+  // libres. El contrato vuelve a quedar como estaba, con sus pagos.
+  async function deshacerSalida(contratoId) {
+    await runTransaction(db, async tx => {
+      const c = await leerContrato(tx, contratoId);
+      exigir(c.estado === 'terminado', 'Este cliente todavía ocupa el puesto.');
+      const rVehiculo = ref('vehiculos', c.vehiculoId);
+      const puesto = await tx.get(refPuesto(c.puesto));
+      const vehiculo = await tx.get(rVehiculo);
+      exigir(!puesto.data()?.contratoId, `El puesto ${c.puesto} ya lo ocupa otro cliente.`);
+      exigir(!vehiculo.data()?.contratoId, `El vehículo ${c.vehiculoId} ya tiene otro puesto asignado.`);
+      tx.update(ref('contratos', contratoId), { estado: 'activo', fechaFin: null, devolucion: null, ...cambiado() });
+      tx.update(refPuesto(c.puesto), { contratoId, ...cambiado() });
+      tx.update(rVehiculo, { contratoId, clienteId: c.clienteId, ...cambiado() });
     });
   }
 
@@ -244,7 +265,7 @@ export function crearRepositorio(db, uid) {
   // cuota, así que dos dispositivos no pueden cobrar la misma dos veces.
   async function registrarPagos(contratoId, numeros, { fecha, metodo }, hoy = fechaLocal()) {
     exigir(numeros.length > 0, 'Elige al menos una cuota.');
-    exigir(esFecha(fecha) && fecha <= hoy, 'La fecha del pago no puede ser futura.');
+    exigirFechaDeMovimiento(fecha, hoy, 'pago');
     const refs = new Map(numeros.map(n => [n, doc(col('pagos'))]));
     await runTransaction(db, async tx => {
       const c = await leerContrato(tx, contratoId);
@@ -285,9 +306,9 @@ export function crearRepositorio(db, uid) {
     });
   }
 
-  async function registrarGasto({ fecha, categoria, descripcion, monto }, id) {
+  async function registrarGasto({ fecha, categoria, descripcion, monto }, id, hoy = fechaLocal()) {
     const valor = Number(monto);
-    exigir(esFecha(fecha), 'Elige la fecha del gasto.');
+    exigirFechaDeMovimiento(fecha, hoy, 'gasto');
     exigir((descripcion || '').trim(), 'Describe el gasto.');
     exigir(Number.isFinite(valor) && valor > 0, 'El monto debe ser mayor que cero.');
     const datos = { fecha, categoria, descripcion: descripcion.trim(), monto: valor };
@@ -330,7 +351,7 @@ export function crearRepositorio(db, uid) {
   async function registrarAbono(deudaId, { monto, fecha, metodo }, id, hoy = fechaLocal()) {
     const valor = Number(monto);
     exigir(Number.isFinite(valor) && valor > 0, 'El valor debe ser mayor que cero.');
-    exigir(esFecha(fecha) && fecha <= hoy, 'La fecha del pago no puede ser futura.');
+    exigirFechaDeMovimiento(fecha, hoy, 'pago');
     await runTransaction(db, async tx => {
       const s = await tx.get(ref('deudas', deudaId));
       exigir(s.exists(), 'Esa deuda no existe.');
@@ -371,10 +392,23 @@ export function crearRepositorio(db, uid) {
     return r.id;
   }
 
+  // Cómo pueden pagar los clientes (cuenta, llave). Va en los recordatorios.
+  async function guardarDatosDePago(texto, visto) {
+    const datos = { texto: (texto || '').trim() };
+    exigir(datos.texto.length <= 200, 'Escribe los datos para pagar en menos de 200 letras.');
+    const r = ref('ajustes', 'cobro');
+    await runTransaction(db, async tx => {
+      const actual = (await tx.get(r)).data()?.texto || '';
+      if (actual === datos.texto) return;
+      exigirSinCambios({ texto: visto || '' }, { texto: actual });
+      tx.set(r, { ...datos, ...cambiado() });
+    });
+  }
+
   return {
-    ocuparPuesto, editarContrato, moverContrato, terminarContrato, actualizarDevolucion,
+    ocuparPuesto, editarContrato, moverContrato, terminarContrato, deshacerSalida, actualizarDevolucion,
     marcarCamara,
     registrarPagos, anularPago, registrarGasto, anularGasto,
-    guardarDeuda, registrarAbono, anularAbono, guardarCamara,
+    guardarDeuda, registrarAbono, anularAbono, guardarCamara, guardarDatosDePago,
   };
 }

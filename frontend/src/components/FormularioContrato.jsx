@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useDatos } from '../datos/contexto';
-import { TARIFAS, fechaLocal, formatoPesos, normalizarCedula, normalizarPlaca, precioActual, textoPuestos } from '../datos/dominio';
+import { TARIFAS, avisoDeInicio, deudaAnterior, fechaLocal, formatoPesos, normalizarCedula, normalizarPlaca, precioActual, textoPuestos } from '../datos/dominio';
 import { useGuardar } from './useGuardar';
 import { Campo, CampoDinero, Cantidad, Casilla, MensajeError, Opciones } from './ui';
 
@@ -15,7 +15,7 @@ function formularioDe({ contrato, cliente, vehiculo }) {
     nombre: cliente?.nombre || '', cedula: cliente?.cedula || '', telefono: cliente?.telefono || '',
     placa: contrato.vehiculoId, color: vehiculo?.color || '', tipo: vehiculo?.tipo || 'auto',
     duracion: contrato.duracion, precio: precioActual(contrato), fechaInicio: contrato.fechaInicio,
-    llaves: contrato.entrega?.llaves || 0,
+    llaves: contrato.entrega?.llaves || 0, precioDesde: 'hoy',
   };
 }
 
@@ -29,10 +29,17 @@ export default function FormularioContrato({ puesto, onListo }) {
   const [f, setF] = useState(visto);
   const [paso, setPaso] = useState(0);
   const [conocido, setConocido] = useState('');
+  const [inicioConfirmado, setInicioConfirmado] = useState('');
   const { guardando, error, guardar } = useGuardar();
   const tienePagos = !!contrato && Object.keys(contrato.cuotasPagadas).length > 0;
   const ultimo = !!contrato || paso === PASOS.length - 1;
   const ver = n => !!contrato || paso === n;
+  const aviso = f.fechaInicio !== visto.fechaInicio ? avisoDeInicio(f) : null;
+  const cambiaPrecio = !!contrato && !tienePagos && f.duracion === contrato.duracion && f.precio !== visto.precio && f.fechaInicio < fechaLocal();
+  const cedula = normalizarCedula(f.cedula);
+  const deudaVieja = contrato ? 0 : deudaAnterior(datos, {
+    clienteId: cedula && datos.clientes.find(c => c.cedula === cedula)?.id, vehiculoId: normalizarPlaca(f.placa), nombre: f.nombre,
+  });
   const poner = campo => e => setF(x => ({ ...x, [campo]: e.target.value }));
   const conTarifa = cambio => setF(x => {
     const y = { ...x, ...cambio };
@@ -73,12 +80,15 @@ export default function FormularioContrato({ puesto, onListo }) {
               value={f.placa} onChange={poner('placa')} onBlur={completarDesdePlaca} />
           </Campo>
           {conocido && <p role="status" className="bg-marca-claro rounded-[.8rem] px-3 py-2">{conocido}</p>}
-          <Opciones titulo="Tipo" valor={f.tipo} opciones={[['auto', 'Automóvil'], ['camioneta', 'Camioneta']]} onCambiar={tipo => conTarifa({ tipo })} />
+          <Opciones titulo="Tipo" valor={f.tipo} opciones={[['auto', 'Automóvil'], ['camioneta', 'Camioneta']]} 
+            onCambiar={tipo => (contrato ? setF(x => ({ ...x, tipo })) : conTarifa({ tipo }))} />
           <Campo titulo="Color y marca" ayuda="Por ejemplo: rojo, Mazda 3">
             <input className="campo" value={f.color} onChange={poner('color')} />
           </Campo>
         </>
       )}
+
+      {deudaVieja > 0 && <p role="status" className="bg-alerta-claro text-alerta font-semibold rounded-[.8rem] px-3 py-2">Este cliente quedó debiendo {formatoPesos(deudaVieja)} la vez anterior.</p>}
 
       {ver(1) && (
         <>
@@ -101,9 +111,22 @@ export default function FormularioContrato({ puesto, onListo }) {
           <Campo titulo={f.duracion === 'mes' ? 'Valor del mes' : 'Valor del día'} ayuda={tienePagos ? 'Un valor nuevo rige para las cuotas que empiecen desde hoy.' : ''}>
             <CampoDinero required valor={f.precio} onCambiar={precio => setF(x => ({ ...x, precio }))} />
           </Campo>
+          {cambiaPrecio && (
+            <div>
+              <Opciones titulo="¿Desde cuándo vale el precio nuevo?" valor={f.precioDesde} opciones={[['hoy', 'Desde hoy'], ['inicio', 'Desde el inicio']]}
+                onCambiar={precioDesde => setF(x => ({ ...x, precioDesde }))} />
+              <p className="text-sm text-suave mt-1">{f.precioDesde === 'inicio' ? 'Corrige también lo que ya debe.' : 'Lo que ya debe conserva el precio anterior.'}</p>
+            </div>
+          )}
           <Campo titulo="Se cobra desde" ayuda={tienePagos ? 'Ya hay pagos registrados: esta fecha queda fija.' : 'Si el cliente ya estaba, pon el inicio del período que todavía no ha pagado.'}>
             <input type="date" required disabled={tienePagos} className="campo" value={f.fechaInicio} onChange={poner('fechaInicio')} />
           </Campo>
+          {aviso && (
+            <div role="status" className="bg-aviso-claro rounded-[.8rem] px-3 py-2">
+              <p>{aviso}</p>
+              <Casilla marcada={inicioConfirmado === f.fechaInicio} onCambiar={si => setInicioConfirmado(si ? f.fechaInicio : '')}>La fecha está bien</Casilla>
+            </div>
+          )}
           <Cantidad titulo="Llaves entregadas" valor={f.llaves} onCambiar={llaves => setF(x => ({ ...x, llaves }))} />
           {!contrato && puesto.camaras.map(c => (
             <Casilla key={c.id} marcada={f.camaras.includes(c.id)}
@@ -118,7 +141,7 @@ export default function FormularioContrato({ puesto, onListo }) {
       <MensajeError>{error}</MensajeError>
       <div className="flex gap-2">
         {!contrato && paso > 0 && <button type="button" onClick={() => setPaso(paso - 1)} className="boton boton-secundario">Atrás</button>}
-        <button disabled={guardando} className="boton boton-principal flex-1">
+        <button disabled={guardando || (ver(2) && !!aviso && inicioConfirmado !== f.fechaInicio)} className="boton boton-principal flex-1">
           {guardando ? 'Guardando…' : contrato ? 'Guardar cambios' : ultimo ? `Recibir por ${formatoPesos(f.precio)}` : 'Seguir'}
         </button>
       </div>
