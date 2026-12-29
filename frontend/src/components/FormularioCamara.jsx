@@ -22,6 +22,7 @@ const PUESTOS = Array.from({ length: TOTAL_PUESTOS }, (_, i) => i + 1);
 
 export default function FormularioCamara({ camara, onListo }) {
   const { repo } = useDatos();
+  const [visto] = useState(camara);
   const [f, setF] = useState(() => camara || { nombre: '', puestos: [], qr: '', video: '' });
   const { guardando, error, guardar } = useGuardar();
   const poner = campo => valor => setF(x => ({ ...x, [campo]: valor }));
@@ -32,7 +33,7 @@ export default function FormularioCamara({ camara, onListo }) {
   }
 
   return (
-    <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.guardarCamara(camara?.id, f), onListo); }}>
+    <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.guardarCamara(camara?.id, f, visto), onListo); }}>
       <Campo titulo="Nombre" ayuda="El mismo que tiene en Canny Cam. Por ejemplo: Entrada">
         <input required autoComplete="off" className="campo" value={f.nombre} onChange={e => poner('nombre')(e.target.value)} />
       </Campo>

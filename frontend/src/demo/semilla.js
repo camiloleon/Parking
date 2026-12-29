@@ -57,7 +57,7 @@ export async function sembrar() {
   await repo.terminarContrato(salio, sumarDias(hoy, -3), { llaves: 0, camarasQuitadas: [camaras[0][0]] });
 
   const mes = hoy.slice(0, 7);
-  await repo.registrarGasto({ fecha: `${mes}-01`, categoria: 'servicio', descripcion: 'Recibo de la luz', monto: 86000 });
-  await repo.registrarGasto({ fecha: hoy, categoria: 'mantenimiento', descripcion: 'Pintura para las líneas', monto: 45000 });
+  await repo.registrarGasto({ fecha: `${mes}-01`, categoria: 'servicio', descripcion: 'Recibo de la luz', monto: 86000 }, 'gasto-1');
+  await repo.registrarGasto({ fecha: hoy, categoria: 'mantenimiento', descripcion: 'Pintura para las líneas', monto: 45000 }, 'gasto-2');
   await repo.guardarDeuda(null, { nombre: 'el banco', cuota: 300000, cuotas: 20, primeraFecha: sumarMeses(`${mes}-05`, -7), pagadasAntes: 8 });
 }

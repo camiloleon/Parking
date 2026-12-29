@@ -25,7 +25,8 @@ const PASOS = ['El carro', 'El dueño', 'El pago y la entrega'];
 export default function FormularioContrato({ puesto, onListo }) {
   const { datos, repo } = useDatos();
   const { contrato } = puesto;
-  const [f, setF] = useState(() => formularioDe(puesto));
+  const [visto] = useState(() => formularioDe(puesto));
+  const [f, setF] = useState(visto);
   const [paso, setPaso] = useState(0);
   const [conocido, setConocido] = useState('');
   const { guardando, error, guardar } = useGuardar();
@@ -58,7 +59,7 @@ export default function FormularioContrato({ puesto, onListo }) {
   function enviar(e) {
     e.preventDefault();
     if (!ultimo) return setPaso(paso + 1);
-    guardar(() => (contrato ? repo.editarContrato(contrato.id, f) : repo.ocuparPuesto(puesto.numero, f)), onListo);
+    guardar(() => (contrato ? repo.editarContrato(contrato.id, f, visto) : repo.ocuparPuesto(puesto.numero, f)), onListo);
   }
 
   return (

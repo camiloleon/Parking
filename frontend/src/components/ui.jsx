@@ -8,6 +8,8 @@ export const Placa = ({ placa, className = '' }) => <span className={`placa ${cl
 export function Hoja({ titulo, onCerrar, children }) {
   const ref = useRef(null);
   const id = useId();
+  // Con algo escrito, un toque fuera de la hoja no la cierra: se perdería.
+  const escrito = useRef(false);
   useEffect(() => {
     const dialogo = ref.current;
     dialogo.showModal();
@@ -19,7 +21,8 @@ export function Hoja({ titulo, onCerrar, children }) {
     <dialog ref={ref} className="panel" aria-labelledby={id}
       onCancel={e => { if (e.target === ref.current) { e.preventDefault(); onCerrar(); } }}
       onClose={e => { if (e.target === ref.current && !e.target.open) onCerrar(); }}
-      onMouseDown={e => { if (e.target === ref.current) onCerrar(); }}>
+      onInput={() => { escrito.current = true; }}
+      onMouseDown={e => { if (e.target === ref.current && !escrito.current) onCerrar(); }}>
       <div className="p-5 pb-8 md:p-6 flex flex-col gap-5">
         <header className="flex items-center justify-between gap-3">
           <h2 id={id} className="text-xl">{titulo}</h2>

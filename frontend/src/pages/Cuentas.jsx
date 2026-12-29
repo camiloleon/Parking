@@ -10,6 +10,9 @@ import { MEDIOS, estadoDeuda, fechaCorta, fechaLocal, formatoPesos, nombreMes, r
 const CATEGORIAS = { servicio: 'Servicios', mantenimiento: 'Mantenimiento', nomina: 'Nómina', otro: 'Otro' };
 const DIBUJOS = { pago: Banknote, abono: Landmark, servicio: Zap, mantenimiento: Wrench, nomina: Users, otro: Package };
 
+// Identifica lo que se anota en un formulario, aunque haya que guardarlo dos veces.
+const nuevoId = () => crypto.randomUUID();
+
 export default function Cuentas() {
   const { datos, repo } = useDatos();
   const actual = fechaLocal().slice(0, 7);
@@ -127,12 +130,13 @@ function Deuda({ deuda, abonos, onPagar, onEditar }) {
 
 function HojaGasto({ onCerrar }) {
   const { repo } = useDatos();
+  const [id] = useState(nuevoId);
   const [f, setF] = useState(() => ({ fecha: fechaLocal(), categoria: 'servicio', descripcion: '', monto: '' }));
   const { guardando, error, guardar } = useGuardar();
   const poner = c => v => setF(x => ({ ...x, [c]: v }));
   return (
     <Hoja titulo="Anotar gasto" onCerrar={onCerrar}>
-      <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.registrarGasto(f), onCerrar); }}>
+      <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.registrarGasto(f, id), onCerrar); }}>
         <Campo titulo="¿Cuánto fue?"><CampoDinero required autoFocus valor={f.monto} onCambiar={poner('monto')} /></Campo>
         <Campo titulo="¿En qué se gastó?"><input required className="campo" value={f.descripcion} onChange={e => poner('descripcion')(e.target.value)} /></Campo>
         <Opciones titulo="Tipo de gasto" valor={f.categoria} opciones={Object.entries(CATEGORIAS)} onCambiar={poner('categoria')} />
@@ -146,12 +150,14 @@ function HojaGasto({ onCerrar }) {
 
 function HojaDeuda({ deuda, onCerrar }) {
   const { repo } = useDatos();
+  const [visto] = useState(deuda);
+  const [id] = useState(() => deuda?.id || nuevoId());
   const [f, setF] = useState(() => deuda || { nombre: '', cuota: '', cuotas: '', primeraFecha: fechaLocal(), pagadasAntes: 0 });
   const { guardando, error, guardar } = useGuardar();
   const poner = c => v => setF(x => ({ ...x, [c]: v }));
   return (
     <Hoja titulo={deuda ? 'Editar deuda' : 'Agregar una deuda'} onCerrar={onCerrar}>
-      <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.guardarDeuda(deuda?.id, f), onCerrar); }}>
+      <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.guardarDeuda(id, f, visto), onCerrar); }}>
         <Campo titulo="¿A quién se le debe?"><input required className="campo" value={f.nombre} onChange={e => poner('nombre')(e.target.value)} /></Campo>
         <Campo titulo="Valor de cada cuota" ayuda="Con los intereses incluidos"><CampoDinero required valor={f.cuota} onCambiar={poner('cuota')} /></Campo>
         <Campo titulo="¿Cuántas cuotas son en total?"><input required inputMode="numeric" className="campo" value={f.cuotas} onChange={e => poner('cuotas')(e.target.value.replace(/\D/g, ''))} /></Campo>
@@ -166,12 +172,13 @@ function HojaDeuda({ deuda, onCerrar }) {
 
 function HojaAbono({ deuda, onCerrar }) {
   const { datos, repo } = useDatos();
+  const [id] = useState(nuevoId);
   const [f, setF] = useState(() => ({ monto: estadoDeuda(deuda, datos.abonos).valorProxima, fecha: fechaLocal(), metodo: 'transferencia' }));
   const { guardando, error, guardar } = useGuardar();
   const poner = c => v => setF(x => ({ ...x, [c]: v }));
   return (
     <Hoja titulo={`Pago a ${deuda.nombre}`} onCerrar={onCerrar}>
-      <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.registrarAbono(deuda.id, f), onCerrar); }}>
+      <form className="flex flex-col gap-5" onSubmit={e => { e.preventDefault(); guardar(() => repo.registrarAbono(deuda.id, f, id), onCerrar); }}>
         <Campo titulo="¿Cuánto se pagó?" ayuda="Puede ser la cuota completa o solo una parte"><CampoDinero required valor={f.monto} onCambiar={poner('monto')} /></Campo>
         <Opciones titulo="¿Cómo se pagó?" valor={f.metodo} opciones={MEDIOS} onCambiar={poner('metodo')} />
         <Campo titulo="Fecha del pago"><input type="date" required max={fechaLocal()} className="campo" value={f.fecha} onChange={e => poner('fecha')(e.target.value)} /></Campo>

@@ -16,6 +16,7 @@ export class ErrorDeNegocio extends Error {}
 const exigir = (condicion, mensaje) => { if (!condicion) throw new ErrorDeNegocio(mensaje); };
 const esFecha = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '');
 
+const soloCampos = (doc, campos) => Object.fromEntries(Object.keys(campos).map(k => [k, doc[k]]));
 const esCantidad = n => Number.isInteger(n) && n >= 0;
 
 export function mensajeDeError(e) {
@@ -42,6 +43,25 @@ function validarFormulario(f) {
   exigir(Number.isFinite(datos.precio) && datos.precio > 0, 'El precio debe ser mayor que cero.');
   exigir(esCantidad(datos.entrega.llaves), 'Revisa cuántas llaves entregaste.');
   return datos;
+}
+
+// ¿Tiene `a` los mismos valores que `b`, en los campos de `b`?
+const iguales = (a, b) => Object.keys(b).every(k => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+
+// Quien edita vio unos datos al abrir el formulario. Si otro dispositivo los
+// cambió mientras tanto, guardar encima borraría ese cambio sin que nadie se entere.
+function exigirSinCambios(visto, actual) {
+  exigir(iguales(visto, actual),
+    'Otra persona cambió estos datos mientras editabas. Cierra y vuelve a abrir para ver lo actual.');
+}
+
+// Un registro nuevo lleva el ID de su formulario. Si se pierde la señal justo
+// después de guardar, repetirlo encuentra el mismo registro y no lo duplica.
+function yaGuardado(s, datos) {
+  if (!s.exists()) return false;
+  exigir(iguales(s.data(), datos),
+    'Este registro ya quedó guardado con los datos anteriores. Ciérralo y revísalo en Movimientos.');
+  return true;
 }
 
 export function crearRepositorio(db, uid) {
@@ -77,6 +97,8 @@ export function crearRepositorio(db, uid) {
     const rContrato = doc(col('contratos'));
     await runTransaction(db, async tx => {
       const puesto = await tx.get(rPuesto);
+      // Un reintento automático encuentra lo que él mismo alcanzó a guardar.
+      if (puesto.data()?.contratoId === rContrato.id) return;
       const vehiculo = await tx.get(rVehiculo);
       exigir(!puesto.data()?.contratoId, `El puesto ${numero} ya está ocupado.`);
       exigir(!vehiculo.data()?.contratoId, `El vehículo ${f.placa} ya tiene un puesto asignado.`);
@@ -100,13 +122,25 @@ export function crearRepositorio(db, uid) {
     return rContrato.id;
   }
 
-  async function editarContrato(contratoId, formulario, hoy = fechaLocal()) {
+  // `visto`: el formulario como estaba al abrirlo.
+  async function editarContrato(contratoId, formulario, visto, hoy = fechaLocal()) {
     const f = validarFormulario(formulario);
+    const antes = validarFormulario(visto);
     const otroCliente = await clientePorCedula(f.cedula);
     await runTransaction(db, async tx => {
       const c = await leerContrato(tx, contratoId);
       exigir(c.estado === 'activo', 'Este contrato ya terminó.');
       exigir(!otroCliente || otroCliente === c.clienteId, 'Otro cliente ya tiene esa cédula.');
+      const cliente = (await tx.get(ref('clientes', c.clienteId))).data();
+      const carro = (await tx.get(ref('vehiculos', c.vehiculoId))).data();
+      const actual = {
+        nombre: cliente.nombre, cedula: cliente.cedula, telefono: cliente.telefono,
+        placa: c.vehiculoId, color: carro.color, tipo: carro.tipo,
+        duracion: c.duracion, fechaInicio: c.fechaInicio, precio: precioActual(c),
+        entrega: { llaves: c.entrega?.llaves || 0 },
+      };
+      if (iguales(f, actual)) return;
+      exigirSinCambios(antes, actual);
       const cambiaPlaca = f.placa !== c.vehiculoId;
       const rVehiculo = ref('vehiculos', f.placa);
       const vehiculo = await tx.get(rVehiculo);
@@ -211,15 +245,17 @@ export function crearRepositorio(db, uid) {
   async function registrarPagos(contratoId, numeros, { fecha, metodo }, hoy = fechaLocal()) {
     exigir(numeros.length > 0, 'Elige al menos una cuota.');
     exigir(esFecha(fecha) && fecha <= hoy, 'La fecha del pago no puede ser futura.');
+    const refs = new Map(numeros.map(n => [n, doc(col('pagos'))]));
     await runTransaction(db, async tx => {
       const c = await leerContrato(tx, contratoId);
+      // Un reintento automático encuentra lo que él mismo alcanzó a guardar.
+      if ([...refs].every(([n, r]) => c.cuotasPagadas[n] === r.id)) return;
       const cuotas = new Map(cuotasDe(c, hoy).map(q => [q.n, q]));
       const cambios = {};
-      for (const n of new Set(numeros)) {
+      for (const [n, rPago] of refs) {
         const cuota = cuotas.get(n);
         exigir(cuota, 'Esa cuota ya no existe. Revisa el contrato.');
         exigir(!cuota.pagoId, `La cuota de ${cuota.etiqueta} ya estaba pagada.`);
-        const rPago = doc(col('pagos'));
         tx.set(rPago, {
           contratoId, clienteId: c.clienteId, vehiculoId: c.vehiculoId, puesto: c.puesto,
           cuota: n, etiqueta: cuota.etiqueta, monto: cuota.monto, fecha, metodo,
@@ -249,18 +285,16 @@ export function crearRepositorio(db, uid) {
     });
   }
 
-  async function registrarGasto({ fecha, categoria, descripcion, monto }) {
+  async function registrarGasto({ fecha, categoria, descripcion, monto }, id) {
     const valor = Number(monto);
     exigir(esFecha(fecha), 'Elige la fecha del gasto.');
     exigir((descripcion || '').trim(), 'Describe el gasto.');
     exigir(Number.isFinite(valor) && valor > 0, 'El monto debe ser mayor que cero.');
-    const r = doc(col('gastos'));
+    const datos = { fecha, categoria, descripcion: descripcion.trim(), monto: valor };
+    const r = ref('gastos', id);
     await runTransaction(db, async tx => {
-      // La lectura obliga a tener conexión: sin ella falla en vez de quedar en espera.
-      await tx.get(r);
-      tx.set(r, {
-        fecha, categoria, descripcion: descripcion.trim(), monto: valor, anulado: false, ...creado(),
-      });
+      if (yaGuardado(await tx.get(r), datos)) return;
+      tx.set(r, { ...datos, anulado: false, ...creado() });
     });
   }
 
@@ -273,7 +307,8 @@ export function crearRepositorio(db, uid) {
     });
   }
 
-  async function guardarDeuda(deudaId, d) {
+  // `visto`: la deuda como estaba al abrir el formulario, si se está editando.
+  async function guardarDeuda(deudaId, d, visto) {
     const datos = {
       nombre: (d.nombre || '').trim(), cuota: Number(d.cuota), cuotas: Number(d.cuotas),
       primeraFecha: d.primeraFecha, pagadasAntes: Number(d.pagadasAntes || 0),
@@ -286,20 +321,23 @@ export function crearRepositorio(db, uid) {
     const r = deudaId ? ref('deudas', deudaId) : doc(col('deudas'));
     await runTransaction(db, async tx => {
       const s = await tx.get(r);
+      if (s.exists() && iguales(s.data(), datos)) return;
+      if (visto) exigirSinCambios(visto, soloCampos(s.data(), datos));
       tx.set(r, { ...datos, ...(s.exists() ? cambiado() : creado()) }, { merge: true });
     });
   }
 
-  async function registrarAbono(deudaId, { monto, fecha, metodo }, hoy = fechaLocal()) {
+  async function registrarAbono(deudaId, { monto, fecha, metodo }, id, hoy = fechaLocal()) {
     const valor = Number(monto);
     exigir(Number.isFinite(valor) && valor > 0, 'El valor debe ser mayor que cero.');
     exigir(esFecha(fecha) && fecha <= hoy, 'La fecha del pago no puede ser futura.');
     await runTransaction(db, async tx => {
       const s = await tx.get(ref('deudas', deudaId));
       exigir(s.exists(), 'Esa deuda no existe.');
-      tx.set(doc(col('abonos')), {
-        deudaId, nombre: s.data().nombre, monto: valor, fecha, metodo, anulado: false, ...creado(),
-      });
+      const datos = { deudaId, monto: valor, fecha, metodo };
+      const r = ref('abonos', id);
+      if (yaGuardado(await tx.get(r), datos)) return;
+      tx.set(r, { ...datos, nombre: s.data().nombre, anulado: false, ...creado() });
     });
   }
 
@@ -314,7 +352,7 @@ export function crearRepositorio(db, uid) {
 
   // Cada cámara se guarda una vez, con los puestos que ve. `video` es una
   // dirección que el navegador pueda abrir; casi siempre va vacía.
-  async function guardarCamara(camaraId, f) {
+  async function guardarCamara(camaraId, f, visto) {
     const datos = {
       nombre: (f.nombre || '').trim(), qr: f.qr || '', video: (f.video || '').trim(),
       puestos: [...new Set(f.puestos)].sort((a, b) => a - b),
@@ -326,6 +364,8 @@ export function crearRepositorio(db, uid) {
     const r = camaraId ? ref('camaras', camaraId) : doc(col('camaras'));
     await runTransaction(db, async tx => {
       const s = await tx.get(r);
+      if (s.exists() && iguales(s.data(), datos)) return;
+      if (visto) exigirSinCambios(visto, soloCampos(s.data(), datos));
       tx.set(r, { ...datos, ...(s.exists() ? cambiado() : creado()) }, { merge: true });
     });
     return r.id;
