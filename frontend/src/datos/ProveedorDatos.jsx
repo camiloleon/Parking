@@ -9,7 +9,7 @@ import Aviso from '../components/Aviso';
 export default function ProveedorDatos({ uid, children }) {
   const [datos, setDatos] = useState({});
   const [sinConexion, setSinConexion] = useState({});
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
   const repo = useMemo(() => crearRepositorio(db, uid), [uid]);
 
   useEffect(() => {
@@ -23,7 +23,7 @@ export default function ProveedorDatos({ uid, children }) {
         if (fromCache && s.empty) return;
         setDatos(d => ({ ...d, [nombre]: s.docs.map(x => ({ ...x.data(), id: x.id })) }));
       },
-      () => setError(true),
+      e => setError(e.code),
     ));
     return () => cancelar.forEach(f => f());
   }, []);
@@ -32,7 +32,7 @@ export default function ProveedorDatos({ uid, children }) {
   const listo = COLECCIONES.every(n => datos[n]);
   const valor = useMemo(() => ({ datos, repo }), [datos, repo]);
 
-  if (error) return <Aviso titulo="No se pudieron leer los datos" texto="Revisa tu conexión y vuelve a cargar la página." />;
+  if (error) return <Aviso titulo="No se pudieron leer los datos" texto={error === 'permission-denied' ? 'Las reglas publicadas en Firebase no son las de esta versión de la app. Pega las más recientes y vuelve a cargar la página.' : 'Revisa tu conexión y vuelve a cargar la página.'} />;
   if (!listo) return <Aviso titulo="Cargando…" texto={hayCache ? 'Sin conexión con la base de datos. Reintentando…' : ''} />;
   return (
     <ContextoDatos.Provider value={valor}>

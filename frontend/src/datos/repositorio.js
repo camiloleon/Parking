@@ -5,8 +5,8 @@ import {
   collection, deleteField, doc, getDocs, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 import {
-  DIAS_INVITACION, TOTAL_PUESTOS, cambioProgramado, cuotasDe, enlaceWhatsApp, fechaCorta, fechaLocal, inicioPosible, normalizarCedula, normalizarPlaca, precioActual,
-  preciosAlEditar, preciosConCambio, preciosIniciales, primeraFechaAnotable, primeraVigencia, sinProgramado, ultimaVigencia,
+  DIAS_INVITACION, MAX_ADELANTO, TOTAL_PUESTOS, cambioProgramado, cuotasDe, enlaceWhatsApp, fechaCorta, fechaLocal, inicioPosible, normalizarCedula, normalizarPlaca, precioActual,
+  preciosAlEditar, preciosConCambio, preciosIniciales, primeraFechaAnotable, primeraVigencia, proximasCuotas, sinProgramado, ultimaVigencia,
 } from './dominio';
 
 export const RAIZ = 'parqueaderos/san-joseph';
@@ -29,7 +29,7 @@ const esCantidad = n => Number.isInteger(n) && n >= 0;
 
 export function mensajeDeError(e) {
   if (e instanceof ErrorDeNegocio) return e.message;
-  if (e?.code === 'permission-denied') return 'Tu cuenta no tiene permiso para hacer este cambio.';
+  if (e?.code === 'permission-denied') return 'Firebase no permitió guardar este cambio. Si eres administrador, revisa que las reglas de Firebase sean las últimas.';
   if (e?.code === 'unavailable') return 'Sin conexión: el cambio no se guardó. Intenta de nuevo.';
   return 'No se pudo guardar. Intenta de nuevo.';
 }
@@ -311,7 +311,7 @@ export function crearRepositorio(db, uid) {
     });
   }
 
-  // Registra una o varias cuotas. El contrato recuerda qué pago cubre cada
+  // Registra una o varias cuotas, también por adelantado. El contrato recuerda qué pago cubre cada
   // cuota, así que dos dispositivos no pueden cobrar la misma dos veces.
   async function registrarPagos(contratoId, numeros, { fecha, metodo }, hoy = fechaLocal()) {
     exigir(numeros.length > 0, 'Elige al menos una cuota.');
@@ -321,7 +321,10 @@ export function crearRepositorio(db, uid) {
       const c = await leerContrato(tx, contratoId);
       // Un reintento automático encuentra lo que él mismo alcanzó a guardar.
       if ([...refs].every(([n, r]) => c.cuotasPagadas[n] === r.id)) return;
-      const cuotas = new Map(cuotasDe(c, hoy).map(q => [q.n, q]));
+      const proximas = proximasCuotas(c, MAX_ADELANTO[c.duracion], hoy);
+      const cuotas = new Map([...proximas, ...cuotasDe(c, hoy)].map(q => [q.n, q]));
+      const adelantadas = proximas.filter(q => refs.has(q.n));
+      exigir(adelantadas.every((q, i) => q.n === proximas[i].n), 'Para pagar por adelantado, cobra antes las cuotas anteriores.');
       const cambios = {};
       for (const [n, rPago] of refs) {
         const cuota = cuotas.get(n);

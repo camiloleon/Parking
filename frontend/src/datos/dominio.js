@@ -145,13 +145,14 @@ export function preciosConCambio({ precios, fechaInicio }, valor, desde) {
   return [...precios.filter(p => p.desde <= rige), { desde: rige, valor }];
 }
 
-// Inicio de la primera cuota que ya se cobra con el precio de esa fecha.
-export function primeraCuotaDesde({ fechaInicio, duracion }, desde) {
-  if (desde <= fechaInicio) return fechaInicio;
-  if (duracion === 'dia') return desde;
+const sumarPeriodos = ({ fechaInicio, duracion }, n) => (duracion === 'mes' ? sumarMeses : sumarDias)(fechaInicio, n);
+
+// Inicio de la primera cuota que ya se cobra con el precio de esa fecha. Las que
+// se pagaron por adelantado conservan el valor que se cobró.
+export function primeraCuotaDesde(contrato, desde) {
   for (let n = 1; ; n++) {
-    const inicio = sumarMeses(fechaInicio, n);
-    if (inicio >= desde) return inicio;
+    const inicio = sumarPeriodos(contrato, n - 1);
+    if (inicio >= desde && !contrato.cuotasPagadas?.[n]) return inicio;
   }
 }
 
@@ -179,29 +180,62 @@ export function planDePrecios(datos, tarifa, desde, elegidos = {}, hoy = fechaLo
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-// Cuotas causadas hasta hoy (o hasta el fin del contrato). La cuota n cubre un
-// período desde `inicio` y vence cuando ese período termina.
+// La cuota n cubre un período desde `inicio` y vence cuando ese período termina.
+function cuotaDe(contrato, n, hoy) {
+  const inicio = sumarPeriodos(contrato, n - 1);
+  const vence = sumarPeriodos(contrato, n);
+  const pagoId = contrato.cuotasPagadas?.[n] || null;
+  const [a, m] = inicio.split('-').map(Number);
+  return {
+    n, inicio, vence, pagoId,
+    monto: precioEn(contrato.precios, inicio),
+    etiqueta: contrato.duracion === 'mes' ? `${MESES[m - 1]} ${a}` : formatoFecha(inicio),
+    vencida: !pagoId && vence < hoy,
+  };
+}
+
+// Cuotas causadas hasta hoy (o hasta el fin del contrato), y las que se pagaron
+// por adelantado.
 export function cuotasDe(contrato, hoy = fechaLocal()) {
-  const { fechaInicio, fechaFin, duracion, precios, cuotasPagadas = {} } = contrato;
-  const sumar = duracion === 'mes' ? sumarMeses : sumarDias;
+  const { fechaFin, cuotasPagadas = {} } = contrato;
   const maxPagada = Math.max(0, ...Object.keys(cuotasPagadas).map(Number));
   const cuotas = [];
   for (let n = 1; ; n++) {
-    const inicio = sumar(fechaInicio, n - 1);
-    const causada = inicio <= hoy && (n === 1 || !fechaFin || inicio < fechaFin);
+    const cuota = cuotaDe(contrato, n, hoy);
+    const causada = cuota.inicio <= hoy && (n === 1 || !fechaFin || cuota.inicio < fechaFin);
     if (!causada && n > maxPagada) break;
-    const pagoId = cuotasPagadas[n] || null;
-    if (!causada && !pagoId) continue;
-    const vence = sumar(fechaInicio, n);
-    const [a, m] = inicio.split('-').map(Number);
-    cuotas.push({
-      n, inicio, vence, pagoId,
-      monto: precioEn(precios, inicio),
-      etiqueta: duracion === 'mes' ? `${MESES[m - 1]} ${a}` : formatoFecha(inicio),
-      vencida: !pagoId && vence < hoy,
-    });
+    if (causada || cuota.pagoId) cuotas.push(cuota);
   }
   return cuotas;
+}
+
+// ─── Pago por adelantado ─────────────────────────────────────────────────────
+export const MAX_ADELANTO = { mes: 12, dia: 31 };
+
+// Las siguientes cuotas que todavía no se cobran, para pagarlas antes de tiempo.
+export function proximasCuotas(contrato, cuantas, hoy = fechaLocal()) {
+  const cuotas = [];
+  if (contrato.estado === 'terminado') return cuotas;
+  for (let n = 1; cuotas.length < cuantas; n++) {
+    const cuota = cuotaDe(contrato, n, hoy);
+    if (cuota.inicio > hoy && !cuota.pagoId) cuotas.push(cuota);
+  }
+  return cuotas;
+}
+
+// Fin de lo que está pagado sin interrupciones, o null si no ha pagado nada.
+export function pagadoHasta(contrato, hoy = fechaLocal()) {
+  let n = 0;
+  while (contrato.cuotasPagadas?.[n + 1]) n++;
+  return n ? cuotaDe(contrato, n, hoy).vence : null;
+}
+
+// Lo que pagó por períodos que no va a usar si sale en esa fecha.
+export function adelantoSinUsar(contrato, pagos, fechaFin) {
+  const montos = new Map(pagos.map(p => [p.id, p.monto]));
+  return Object.entries(contrato.cuotasPagadas || {})
+    .filter(([n]) => n > 1 && sumarPeriodos(contrato, n - 1) >= fechaFin)
+    .reduce((s, [, pagoId]) => s + (montos.get(pagoId) || 0), 0);
 }
 
 export function saldoDe(contrato, hoy = fechaLocal()) {
