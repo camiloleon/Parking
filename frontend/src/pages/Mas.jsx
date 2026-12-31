@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Banknote, Download, History, LogOut, MessageCircle } from 'lucide-react';
+import { Banknote, Download, History, LogOut, MessageCircle, Tag } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import Encabezado from '../components/Encabezado';
+import AjustePrecios from '../components/AjustePrecios';
 import { useGuardar } from '../components/useGuardar';
 import { Campo, Icono, MensajeError } from '../components/ui';
 import { auth } from '../firebase';
@@ -33,9 +34,12 @@ export default function Mas() {
   const hoy = fechaLocal();
   return (
     <>
-      <Encabezado titulo="Más" detalle="Copias y cuenta" />
+      <Encabezado titulo="Más" detalle="Precios, copias y cuenta" />
       <div className="contenido -mt-10">
         <div className="tarjeta max-w-2xl divide-y divide-linea">
+          <Ajuste icono={<Tag size={22} />} titulo="Precios base" texto="Lo que paga un carro o una camioneta, si no tiene un precio particular. El cambio rige desde la fecha que elijas.">
+            <AjustePrecios />
+          </Ajuste>
           <AjusteDeTexto id="cobro" icono={<Banknote size={22} />} titulo="Datos para pagar" campo="Cuenta o llave"
             texto="Se agregan a los recordatorios de WhatsApp y los ven los clientes con acceso, para que sepan a dónde pagar." ayuda="Por ejemplo: Nequi 300 000 0000, a nombre de Ana Ruiz" />
           <AjusteDeTexto id="contacto" icono={<MessageCircle size={22} />} titulo="WhatsApp del parqueadero" campo="Celular"

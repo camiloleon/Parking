@@ -5,7 +5,8 @@ import {
   collection, deleteField, doc, getDocs, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 import {
-  DIAS_INVITACION, TOTAL_PUESTOS, cuotasDe, enlaceWhatsApp, fechaLocal, inicioPosible, normalizarCedula, normalizarPlaca, precioActual, preciosAlEditar, primeraFechaAnotable,
+  DIAS_INVITACION, TOTAL_PUESTOS, cambioProgramado, cuotasDe, enlaceWhatsApp, fechaCorta, fechaLocal, inicioPosible, normalizarCedula, normalizarPlaca, precioActual,
+  preciosAlEditar, preciosConCambio, preciosIniciales, primeraFechaAnotable, primeraVigencia, sinProgramado, ultimaVigencia,
 } from './dominio';
 
 export const RAIZ = 'parqueaderos/san-joseph';
@@ -106,6 +107,8 @@ export function crearRepositorio(db, uid) {
     return s.data();
   }
 
+  const leerCambios = async tx => (await tx.get(ref('ajustes', 'tarifas'))).data()?.cambios || [];
+
   // Un cliente que vuelve (misma cédula) o un carro conocido (misma placa)
   // reutilizan su registro, y así conservan el historial.
   async function ocuparPuesto(numero, formulario, hoy = fechaLocal()) {
@@ -121,6 +124,7 @@ export function crearRepositorio(db, uid) {
       // Un reintento automático encuentra lo que él mismo alcanzó a guardar.
       if (puesto.data()?.contratoId === rContrato.id) return;
       const vehiculo = await tx.get(rVehiculo);
+      const cambios = await leerCambios(tx);
       exigir(!puesto.data()?.contratoId, `El puesto ${numero} ya está ocupado.`);
       exigir(!vehiculo.data()?.contratoId, `El vehículo ${f.placa} ya tiene un puesto asignado.`);
       tx.set(rCliente, {
@@ -135,7 +139,7 @@ export function crearRepositorio(db, uid) {
       tx.set(rContrato, {
         clienteId: rCliente.id, vehiculoId: f.placa, puesto: numero, estado: 'activo',
         duracion: f.duracion, fechaInicio: f.fechaInicio, fechaFin: null,
-        precios: [{ desde: f.fechaInicio, valor: f.precio }],
+        precios: preciosIniciales(f, cambios),
         cuotasPagadas: {}, movimientos: [], entrega: f.entrega, camaras: formulario.camaras || [], ...creado(),
       });
       tx.set(rPuesto, { numero, contratoId: rContrato.id, ...cambiado() }, { merge: true });
@@ -157,7 +161,7 @@ export function crearRepositorio(db, uid) {
       const actual = {
         nombre: cliente.nombre, cedula: cliente.cedula, telefono: cliente.telefono,
         placa: c.vehiculoId, color: carro.color, tipo: carro.tipo,
-        duracion: c.duracion, fechaInicio: c.fechaInicio, precio: precioActual(c),
+        duracion: c.duracion, fechaInicio: c.fechaInicio, precio: precioActual(c, hoy),
         entrega: { llaves: c.entrega?.llaves || 0 },
       };
       if (iguales(f, actual)) return;
@@ -171,7 +175,7 @@ export function crearRepositorio(db, uid) {
       exigir(!tienePagos || (f.fechaInicio === c.fechaInicio && f.duracion === c.duracion),
         'Este contrato ya tiene pagos: no se puede cambiar la fecha de inicio ni la modalidad.');
       if (f.fechaInicio !== c.fechaInicio) exigirInicioPosible(f.fechaInicio, hoy);
-      const precios = preciosAlEditar(c, { ...f, precioDesde: tienePagos ? 'hoy' : formulario.precioDesde }, hoy);
+      const precios = preciosAlEditar(c, { ...f, precioDesde: tienePagos ? 'hoy' : formulario.precioDesde }, hoy, await leerCambios(tx));
 
       if (cambiaPlaca) tx.update(ref('vehiculos', c.vehiculoId), { contratoId: null, ...cambiado() });
       tx.set(rVehiculo, {
@@ -420,6 +424,61 @@ export function crearRepositorio(db, uid) {
     });
   }
 
+  // Lee en la misma transacción las tarifas y los contratos de los 20 puestos:
+  // si alguien recibe un carro mientras tanto, no queda por fuera del cambio.
+  async function escribirTarifas(visto, calcular) {
+    const rTarifas = ref('ajustes', 'tarifas');
+    await runTransaction(db, async tx => {
+      const cambios = await leerCambios(tx);
+      const puestos = await Promise.all(Array.from({ length: TOTAL_PUESTOS }, (_, i) => tx.get(refPuesto(i + 1))));
+      const ids = puestos.map(p => p.data()?.contratoId).filter(Boolean);
+      const contratos = await Promise.all(ids.map(async id => ({ id, ...await leerContrato(tx, id) })));
+      const actual = { cambios, precios: Object.fromEntries(contratos.map(c => [c.id, c.precios])) };
+      const nuevo = calcular(actual, contratos);
+      const mismos = c => iguales({ p: c.precios }, { p: nuevo.precios[c.id] });
+      // Repetir un guardado que sí había llegado no cambia nada.
+      if (iguales(actual, { cambios: nuevo.cambios }) && contratos.every(mismos)) return;
+      exigir(ids.length === Object.keys(visto.precios).length && iguales(visto, { cambios }) && iguales(visto.precios, actual.precios),
+        'Alguien cambió precios o clientes mientras tanto. Cierra y vuelve a abrir para ver lo actual.');
+      tx.set(rTarifas, { cambios: nuevo.cambios, ...cambiado() });
+      for (const c of contratos) if (!mismos(c)) tx.update(ref('contratos', c.id), { precios: nuevo.precios[c.id], ...cambiado() });
+    });
+  }
+
+  // Cambia la tarifa y el precio de todos los contratos activos desde una fecha.
+  // `valores`: precio nuevo por contrato; quien no esté conserva el suyo. `visto`: tarifas y precios al abrir.
+  // Solo hay un cambio programado a la vez: uno nuevo reemplaza al que no ha empezado.
+  async function cambiarPrecios({ desde, tarifa, valores }, visto, hoy = fechaLocal()) {
+    exigir(esFecha(desde), 'Elige desde cuándo rigen los precios nuevos.');
+    exigir(desde >= primeraVigencia(hoy), `La fecha no puede ser anterior al ${fechaCorta(primeraVigencia(hoy), hoy)}.`);
+    exigir(desde <= ultimaVigencia(hoy), 'La fecha es de dentro de más de un año. Revisa el año.');
+    const esPrecio = n => Number.isInteger(n) && n > 0;
+    const { auto, camioneta } = tarifa;
+    exigir([auto.mes, auto.dia, camioneta.mes, camioneta.dia, ...Object.values(valores)].every(esPrecio), 'Todos los precios deben ser mayores que cero.');
+    // En orden alfabético, como los devuelve Firestore: así se reconoce un guardado repetido.
+    const cambio = { auto: { dia: auto.dia, mes: auto.mes }, camioneta: { dia: camioneta.dia, mes: camioneta.mes }, desde };
+    await escribirTarifas(visto, ({ cambios }, contratos) => {
+      const programado = cambioProgramado(cambios, hoy);
+      return {
+        cambios: [...cambios.filter(c => c.desde <= hoy && c.desde < desde), cambio],
+        precios: Object.fromEntries(contratos.map(c => {
+          const base = { ...c, precios: sinProgramado(c.precios, programado) };
+          return [c.id, c.id in valores ? preciosConCambio(base, valores[c.id], desde) : base.precios];
+        })),
+      };
+    });
+  }
+
+  async function cancelarCambioDePrecios(visto, hoy = fechaLocal()) {
+    await escribirTarifas(visto, ({ cambios }, contratos) => {
+      const programado = cambioProgramado(cambios, hoy);
+      return {
+        cambios: cambios.filter(c => c.desde <= hoy),
+        precios: Object.fromEntries(contratos.map(c => [c.id, sinProgramado(c.precios, programado)])),
+      };
+    });
+  }
+
   // Una invitación nueva reemplaza las que el cliente no haya usado.
   async function invitarCliente(clienteId, ahora = Date.now()) {
     const codigo = codigoSecreto();
@@ -457,6 +516,6 @@ export function crearRepositorio(db, uid) {
     ocuparPuesto, editarContrato, moverContrato, terminarContrato, deshacerSalida, actualizarDevolucion,
     marcarCamara,
     registrarPagos, anularPago, registrarGasto, anularGasto,
-    guardarDeuda, registrarAbono, anularAbono, guardarCamara, guardarAjuste,
+    guardarDeuda, registrarAbono, anularAbono, guardarCamara, guardarAjuste, cambiarPrecios, cancelarCambioDePrecios,
   };
 }

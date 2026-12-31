@@ -5,6 +5,8 @@ export const NOMBRE = 'Parking San Joseph';
 export const TOTAL_PUESTOS = 20;
 export const DIAS_INVITACION = 7;
 
+// Precios con los que arrancó el parqueadero. Los cambios posteriores se guardan
+// en `ajustes/tarifas`, cada uno con la fecha desde la que rige.
 export const TARIFAS = {
   auto:      { mes: 70000, dia: 10000 },
   camioneta: { mes: 80000, dia: 12000 },
@@ -88,18 +90,91 @@ export function precioEn(precios, fecha) {
 
 // Precios de un contrato después de editarlo. Lo que ya se debía conserva su
 // valor: el nuevo rige desde hoy, salvo que se pida corregirlo desde el inicio.
-export function preciosAlEditar(contrato, { precio, fechaInicio, duracion, precioDesde }, hoy = fechaLocal()) {
-  if (duracion !== contrato.duracion || precioDesde === 'inicio') return [{ desde: fechaInicio, valor: precio }];
+export function preciosAlEditar(contrato, { precio, fechaInicio, duracion, precioDesde, tipo }, hoy = fechaLocal(), cambios = []) {
+  const nuevos = desde => preciosIniciales({ tipo, duracion, fechaInicio: desde, precio }, cambios);
+  if (duracion !== contrato.duracion || precioDesde === 'inicio') return nuevos(fechaInicio);
   let { precios } = contrato;
   if (fechaInicio !== contrato.fechaInicio) {
     precios = [{ desde: fechaInicio, valor: precioEn(precios, fechaInicio) }, ...precios.filter(p => p.desde > fechaInicio)];
   }
-  if (precio === precios.at(-1).valor) return precios;
+  if (precio === precioActual({ fechaInicio, precios }, hoy)) return precios;
   const desde = fechaInicio > hoy ? fechaInicio : hoy;
-  return [...precios.filter(p => p.desde < desde), { desde, valor: precio }];
+  return [...precios.filter(p => p.desde < desde), ...nuevos(desde)];
 }
 
-export const precioActual = contrato => contrato.precios[contrato.precios.length - 1].valor;
+const elMayor = (a, b) => (a > b ? a : b);
+
+export const precioActual = ({ precios, fechaInicio }, hoy = fechaLocal()) => precioEn(precios, elMayor(hoy, fechaInicio));
+
+// El precio que ya tiene fecha pero todavía no rige, o null.
+export function precioProgramado({ precios, fechaInicio }, hoy = fechaLocal()) {
+  return precios.find(p => p.desde > elMayor(hoy, fechaInicio)) || null;
+}
+
+// ─── Cambio general de precios ───────────────────────────────────────────────
+export const cambiosDeTarifa = datos => datos.ajustes.find(a => a.id === 'tarifas')?.cambios || [];
+
+export const tarifaEn = (cambios, fecha) => cambios.filter(c => c.desde <= fecha).at(-1) || TARIFAS;
+
+export const cambioProgramado = (cambios, hoy = fechaLocal()) => cambios.find(c => c.desde > hoy) || null;
+
+// Se puede fijar desde el primer día del mes en curso, por si se decidió tarde.
+export const primeraVigencia = (hoy = fechaLocal()) => `${hoy.slice(0, 7)}-01`;
+export const ultimaVigencia = (hoy = fechaLocal()) => sumarMeses(hoy, 12);
+
+// Precios de un contrato nuevo. Si paga el precio base, también le aplican los
+// cambios del precio base posteriores a su inicio; un precio particular queda fijo.
+export function preciosIniciales({ tipo, duracion, fechaInicio, precio }, cambios) {
+  const precios = [{ desde: fechaInicio, valor: precio }];
+  if (precio !== tarifaEn(cambios, fechaInicio)[tipo][duracion]) return precios;
+  for (const c of cambios) {
+    const valor = c[tipo][duracion];
+    if (c.desde > fechaInicio && valor !== precios.at(-1).valor) precios.push({ desde: c.desde, valor });
+  }
+  return precios;
+}
+
+// Quita de un contrato el cambio general que aún no empieza.
+export const sinProgramado = (precios, programado) => (programado ? precios.filter((p, i) => i === 0 || p.desde < programado.desde) : precios);
+
+// Pone un precio a un contrato desde una fecha. Si el contrato empieza después,
+// el precio rige desde su inicio, y el pactado se conserva por si se cancela.
+export function preciosConCambio({ precios, fechaInicio }, valor, desde) {
+  const rige = elMayor(desde, fechaInicio);
+  if (precios.at(-1).desde <= rige && precios.at(-1).valor === valor) return precios;
+  return [...precios.filter(p => p.desde <= rige), { desde: rige, valor }];
+}
+
+// Inicio de la primera cuota que ya se cobra con el precio de esa fecha.
+export function primeraCuotaDesde({ fechaInicio, duracion }, desde) {
+  if (desde <= fechaInicio) return fechaInicio;
+  if (duracion === 'dia') return desde;
+  for (let n = 1; ; n++) {
+    const inicio = sumarMeses(fechaInicio, n);
+    if (inicio >= desde) return inicio;
+  }
+}
+
+// Quiénes cambian y a cuánto. Quien paga el precio base pasa al nuevo; quien
+// tiene un precio particular lo conserva. `elegidos` decide un carro en concreto.
+export function planDePrecios(datos, tarifa, desde, elegidos = {}, hoy = fechaLocal()) {
+  const cambios = cambiosDeTarifa(datos);
+  const programado = cambioProgramado(cambios, hoy);
+  const normal = tarifaEn(cambios, hoy);
+  const clientes = new Map(datos.clientes.map(c => [c.id, c]));
+  const vehiculos = new Map(datos.vehiculos.map(v => [v.id, v]));
+  return datos.contratos.filter(c => c.estado === 'activo').sort((a, b) => a.puesto - b.puesto).map(contrato => {
+    const tipo = vehiculos.get(contrato.vehiculoId)?.tipo || 'auto';
+    const base = { ...contrato, precios: sinProgramado(contrato.precios, programado) };
+    const actual = precioActual(base, hoy);
+    const particular = actual !== normal[tipo][contrato.duracion];
+    // Al corregir un cambio programado se conserva lo ya decidido para cada carro.
+    const previsto = precioActual(contrato, programado?.desde || hoy);
+    const decidido = particular || (programado && previsto !== programado[tipo][contrato.duracion]);
+    const nuevo = elegidos[contrato.id] ?? (decidido ? previsto : tarifa[tipo][contrato.duracion]);
+    return { contrato, cliente: clientes.get(contrato.clienteId), actual, nuevo, particular, base: tarifa[tipo][contrato.duracion], primera: primeraCuotaDesde(contrato, desde) };
+  });
+}
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];

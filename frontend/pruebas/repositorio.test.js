@@ -326,3 +326,64 @@ describe('reglas de seguridad', () => {
     await assertFails(setDoc(doc(db, 'puestos/1'), { nombre: 'x' }));
   });
 });
+
+describe('cambio general de precios', () => {
+  const tarifa = { auto: { mes: 80000, dia: 11000 }, camioneta: { mes: 95000, dia: 13000 } };
+  const visto = async () => ({
+    cambios: (await leer('ajustes', 'tarifas'))?.cambios || [],
+    precios: Object.fromEntries((await listar('contratos')).filter(c => c.estado === 'activo').map(c => [c.id, c.precios])),
+  });
+  const base = { desde: '2026-01-10', valor: 70000 };
+  const abril = { desde: '2026-04-01', valor: 80000 };
+
+  it('con los 20 puestos llenos cambia a todos de una vez, y repetirlo no duplica', async () => {
+    const ids = [];
+    for (let n = 1; n <= 20; n++) ids.push(await repo.ocuparPuesto(n, form({ cedula: '', placa: `AAA${100 + n}` }), HOY));
+    const antes = await visto();
+    const cambio = { desde: abril.desde, tarifa, valores: Object.fromEntries(ids.slice(1).map(id => [id, 80000])) };
+    await repo.cambiarPrecios(cambio, antes, HOY);
+    await repo.cambiarPrecios(cambio, antes, HOY);
+    expect((await leer('contratos', ids[0])).precios).toEqual([base]);
+    for (const id of ids.slice(1)) expect((await leer('contratos', id)).precios).toEqual([base, abril]);
+    expect((await leer('ajustes', 'tarifas')).cambios).toEqual([{ ...tarifa, desde: abril.desde }]);
+  }, 30000);
+
+  it('corregir reemplaza lo programado y cancelar lo quita', async () => {
+    const id = await repo.ocuparPuesto(1, form(), HOY);
+    await repo.cambiarPrecios({ desde: abril.desde, tarifa, valores: { [id]: 80000 } }, await visto(), HOY);
+    await repo.cambiarPrecios({ desde: '2026-05-01', tarifa, valores: { [id]: 85000 } }, await visto(), HOY);
+    expect((await leer('contratos', id)).precios).toEqual([base, { desde: '2026-05-01', valor: 85000 }]);
+    const nuevo = await repo.ocuparPuesto(2, form({ cedula: '9', placa: 'XYZ999' }), HOY);
+    expect((await leer('contratos', nuevo)).precios).toEqual([base, { desde: '2026-05-01', valor: 80000 }]);
+    await repo.cancelarCambioDePrecios(await visto(), HOY);
+    for (const c of await listar('contratos')) expect(c.precios).toEqual([base]);
+    expect((await leer('ajustes', 'tarifas')).cambios).toEqual([]);
+  });
+
+  it('no guarda sobre lo que otra persona cambió, ni fechas o precios imposibles', async () => {
+    const id = await repo.ocuparPuesto(1, form(), HOY);
+    const antes = await visto();
+    const cambio = { desde: abril.desde, tarifa, valores: { [id]: 80000 } };
+    await repo.ocuparPuesto(2, form({ cedula: '9', placa: 'XYZ999' }), HOY);
+    await expect(repo.cambiarPrecios(cambio, antes, HOY)).rejects.toThrow('mientras tanto');
+    const v = await visto();
+    await expect(repo.cambiarPrecios({ ...cambio, desde: '2026-02-28' }, v, HOY)).rejects.toThrow('anterior');
+    await expect(repo.cambiarPrecios({ ...cambio, desde: '2028-01-01' }, v, HOY)).rejects.toThrow('año');
+    await expect(repo.cambiarPrecios({ ...cambio, valores: { [id]: 0 } }, v, HOY)).rejects.toThrow('mayores que cero');
+    expect((await leer('contratos', id)).precios).toEqual([base]);
+  });
+
+  it('un cambio con fecha de este mes sube la cuota sin pagar que empezó después', async () => {
+    const id = await repo.ocuparPuesto(1, form(), HOY);
+    await pagar(id, [1, 2]);
+    await repo.cambiarPrecios({ desde: '2026-03-01', tarifa, valores: { [id]: 80000 } }, await visto(), HOY);
+    await pagar(id, [3]);
+    expect((await listar('pagos')).map(p => p.monto).sort()).toEqual([70000, 70000, 80000]);
+  });
+
+  it('solo un administrador cambia las tarifas', async () => {
+    const otro = env.authenticatedContext('x', { email: 'x@example.com', email_verified: true }).firestore();
+    await assertFails(setDoc(doc(otro, `${RAIZ}/ajustes/tarifas`), { cambios: [] }));
+    await assertFails(setDoc(doc(db, `${RAIZ}/ajustes/otra`), { cambios: [] }));
+  });
+});

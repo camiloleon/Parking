@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeftRight, Cctv, KeyRound, LogOut, MessageCircle, Pencil, Phone } from 'lucide-react';
 import { useDatos } from '../datos/contexto';
-import { camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, fechaCorta, formatoPesos, mensajeDeCobro, precioActual, retiroPedido, textoPuestos } from '../datos/dominio';
+import { camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, fechaCorta, formatoPesos, mensajeDeCobro, precioActual, precioProgramado, primeraCuotaDesde, retiroPedido, textoPuestos } from '../datos/dominio';
 import AccesoCliente from './AccesoCliente';
 import Carro from './Carro';
 import FormularioCobro from './FormularioCobro';
@@ -66,6 +66,7 @@ function Libre({ numero, onRecibir, onCamara }) {
 function Ficha({ puesto, onVer }) {
   const { datos } = useDatos();
   const { cliente, vehiculo, contrato, saldo } = puesto;
+  const programado = precioProgramado(contrato);
   const deudaVieja = deudaAnterior(datos, { ...contrato, nombre: cliente?.nombre });
   const telefono = (cliente?.telefono || '').replace(/[^\d+]/g, '');
   const whatsapp = enlaceWhatsApp(telefono, mensajeDeCobro(puesto, datos.ajustes.find(a => a.id === 'cobro')?.texto));
@@ -132,6 +133,7 @@ function Ficha({ puesto, onVer }) {
         <h3 className="text-lg mt-2">Contrato</h3>
         <p className="text-suave -mt-2">
           Desde el {fechaCorta(contrato.fechaInicio)}, {formatoPesos(precioActual(contrato))} por {contrato.duracion === 'mes' ? 'mes' : 'día'}.
+          {programado && ` Pasa a ${formatoPesos(programado.valor)} desde su cuota del ${fechaCorta(primeraCuotaDesde(contrato, programado.desde))}.`}
         </p>
         <ul className="divide-y divide-linea">
           {cuotas.map(c => (

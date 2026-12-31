@@ -5,7 +5,7 @@ import Encabezado from '../components/Encabezado';
 import { useGuardar } from '../components/useGuardar';
 import { Campo, Etiqueta, Hoja, Lista, MensajeError, Placa, Tarjeta, Vacio } from '../components/ui';
 import {
-  NOMBRE, cuotasDe, enlaceWhatsApp, fechaCorta, fechaLocal, formatoPesos, llavesPorDevolver, mensajeDeRetiro, precioActual,
+  NOMBRE, cuotasDe, enlaceWhatsApp, fechaCorta, fechaLocal, formatoPesos, llavesPorDevolver, mensajeDeRetiro, precioActual, precioProgramado, primeraCuotaDesde,
   retiroPedido, saldoAlSalir, saldoDe, ultimaFechaDeRetiro,
 } from '../datos/dominio';
 
@@ -32,6 +32,8 @@ export default function PortalCliente({ datos, repo, sinConexion, onSalir }) {
 function Puesto({ contrato, datos, repo }) {
   const carro = datos.vehiculos.find(v => v.id === contrato.vehiculoId);
   const llaves = contrato.entrega?.llaves || 0;
+  const programado = precioProgramado(contrato);
+  const cambio = programado ? `. Pasa a ${formatoPesos(programado.valor)} desde tu cuota del ${fechaCorta(primeraCuotaDesde(contrato, programado.desde))}` : '';
   return (
     <section aria-label={`Puesto ${contrato.puesto}`} className="grid gap-5 lg:grid-cols-2 items-start">
       <div className="flex flex-col gap-5">
@@ -51,7 +53,7 @@ function Puesto({ contrato, datos, repo }) {
         <Retiro contrato={contrato} datos={datos} repo={repo} />
       </div>
       <Cuenta contrato={contrato} pagos={datos.pagos}
-        detalle={`${formatoPesos(precioActual(contrato))} por ${contrato.duracion === 'mes' ? 'mes' : 'día'}, desde el ${fechaCorta(contrato.fechaInicio)}${llaves ? `. Tienes ${llaves === 1 ? 'una llave' : `${llaves} llaves`}` : ''}`} />
+        detalle={`${formatoPesos(precioActual(contrato))} por ${contrato.duracion === 'mes' ? 'mes' : 'día'}, desde el ${fechaCorta(contrato.fechaInicio)}${cambio}${llaves ? `. Tienes ${llaves === 1 ? 'una llave' : `${llaves} llaves`}` : ''}`} />
     </section>
   );
 }

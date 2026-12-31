@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import { useDatos } from '../datos/contexto';
-import { TARIFAS, avisoDeInicio, deudaAnterior, fechaLocal, formatoPesos, normalizarCedula, normalizarPlaca, precioActual, textoPuestos } from '../datos/dominio';
+import {
+  avisoDeInicio, cambiosDeTarifa, deudaAnterior, fechaCorta, fechaLocal, formatoPesos, normalizarCedula, normalizarPlaca, precioActual, precioProgramado, preciosAlEditar, preciosIniciales,
+  primeraCuotaDesde, tarifaEn, textoPuestos,
+} from '../datos/dominio';
 import { useGuardar } from './useGuardar';
 import { Campo, CampoDinero, Cantidad, Casilla, MensajeError, Opciones } from './ui';
 
-function formularioDe({ contrato, cliente, vehiculo }) {
+function formularioDe({ contrato, cliente, vehiculo }, cambios) {
   if (!contrato) {
     return {
       nombre: '', cedula: '', telefono: '', placa: '', color: '', tipo: 'auto', duracion: 'mes',
-      precio: TARIFAS.auto.mes, fechaInicio: fechaLocal(), llaves: 1, camaras: [],
+      precio: tarifaEn(cambios, fechaLocal()).auto.mes, fechaInicio: fechaLocal(), llaves: 1, camaras: [],
     };
   }
   return {
@@ -25,7 +28,7 @@ const PASOS = ['El carro', 'El dueño', 'El pago y la entrega'];
 export default function FormularioContrato({ puesto, onListo }) {
   const { datos, repo } = useDatos();
   const { contrato } = puesto;
-  const [visto] = useState(() => formularioDe(puesto));
+  const [visto] = useState(() => formularioDe(puesto, cambiosDeTarifa(datos)));
   const [f, setF] = useState(visto);
   const [paso, setPaso] = useState(0);
   const [conocido, setConocido] = useState('');
@@ -36,6 +39,13 @@ export default function FormularioContrato({ puesto, onListo }) {
   const ver = n => !!contrato || paso === n;
   const aviso = f.fechaInicio !== visto.fechaInicio ? avisoDeInicio(f) : null;
   const cambiaPrecio = !!contrato && !tienePagos && f.duracion === contrato.duracion && f.precio !== visto.precio && f.fechaInicio < fechaLocal();
+  const cambios = cambiosDeTarifa(datos);
+  const tarifaDe = x => tarifaEn(cambios, x.fechaInicio || fechaLocal())[x.tipo][x.duracion];
+  const programado = f.fechaInicio && precioProgramado({
+    fechaInicio: f.fechaInicio,
+    precios: contrato ? preciosAlEditar(contrato, { ...f, precioDesde: tienePagos ? 'hoy' : f.precioDesde }, fechaLocal(), cambios) : preciosIniciales(f, cambios),
+  });
+  const base = contrato ? tarifaEn(cambios, fechaLocal())[f.tipo][f.duracion] : tarifaDe(f);
   const cedula = normalizarCedula(f.cedula);
   const deudaVieja = contrato ? 0 : deudaAnterior(datos, {
     clienteId: cedula && datos.clientes.find(c => c.cedula === cedula)?.id, vehiculoId: normalizarPlaca(f.placa), nombre: f.nombre,
@@ -44,7 +54,12 @@ export default function FormularioContrato({ puesto, onListo }) {
   const poner = campo => e => setF(x => ({ ...x, [campo]: e.target.value }));
   const conTarifa = cambio => setF(x => {
     const y = { ...x, ...cambio };
-    return { ...y, precio: TARIFAS[y.tipo][y.duracion] };
+    return { ...y, precio: tarifaDe(y) };
+  });
+  // Quien paga el precio base paga el que regía el día en que empieza.
+  const ponerInicio = e => setF(x => {
+    const y = { ...x, fechaInicio: e.target.value };
+    return !contrato && x.precio === tarifaDe(x) ? { ...y, precio: tarifaDe(y) } : y;
   });
 
   // Una placa o cédula que ya estuvo aquí trae sus datos.
@@ -54,7 +69,7 @@ export default function FormularioContrato({ puesto, onListo }) {
     if (!v) return setConocido('');
     setConocido(v.contratoId ? 'Esta placa ya tiene un puesto asignado.' : `Ya estuvo aquí: es de ${c?.nombre}. Traje sus datos.`);
     setF(x => ({
-      ...x, tipo: v.tipo, color: x.color || v.color, precio: TARIFAS[v.tipo][x.duracion],
+      ...x, tipo: v.tipo, color: x.color || v.color, precio: tarifaDe({ ...x, tipo: v.tipo }),
       nombre: x.nombre || c?.nombre || '', telefono: x.telefono || c?.telefono || '', cedula: x.cedula || c?.cedula || '',
     }));
   }
@@ -123,8 +138,10 @@ export default function FormularioContrato({ puesto, onListo }) {
             </div>
           )}
           <Campo titulo="Se cobra desde" ayuda={tienePagos ? 'Ya hay pagos registrados: esta fecha queda fija.' : 'Si el cliente ya estaba, pon el inicio del período que todavía no ha pagado.'}>
-            <input type="date" required disabled={tienePagos} className="campo" value={f.fechaInicio} onChange={poner('fechaInicio')} />
+            <input type="date" required disabled={tienePagos} className="campo" value={f.fechaInicio} onChange={ponerInicio} />
           </Campo>
+          {f.precio > 0 && f.precio !== base && <p role="status" className="bg-aviso-claro rounded-[.8rem] px-3 py-2">Precio particular: el base es {formatoPesos(base)}. Este carro conserva el suyo cuando cambie el base.</p>}
+          {programado && <p role="status" className="bg-marca-claro rounded-[.8rem] px-3 py-2">Pasa a {formatoPesos(programado.valor)} desde su cuota del {fechaCorta(primeraCuotaDesde(f, programado.desde))}, por el cambio de precios.</p>}
           {aviso && (
             <div role="status" className="bg-aviso-claro rounded-[.8rem] px-3 py-2">
               <p>{aviso}</p>

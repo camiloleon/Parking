@@ -51,7 +51,7 @@ export async function sembrar() {
   }
   for (const [puesto, nombre, telefono, placa, color, tipo, meses, corte, sinPagar] of CLIENTES) {
     const fechaInicio = sumarMeses(sumarDias(hoy, corte), -meses);
-    const precio = tipo === 'auto' ? 70000 : 80000;
+    const precio = puesto === 12 ? 60000 : tipo === 'auto' ? 70000 : 80000; // El 12 tiene un precio particular.
     const id = await repo.ocuparPuesto(puesto, { nombre, telefono, placa, color, tipo, duracion: 'mes', precio, fechaInicio, llaves: 1, camaras: puesto % 3 ? camaras.filter(c => c[2].includes(puesto)).map(c => c[0]) : [] });
     if (puesto === 8) await crearRepositorioCliente(db, { uid: CLIENTE.uid, correo: CLIENTE.email }).aceptarInvitacion(await repo.invitarCliente((await contratoDe(id)).clienteId));
     await pagar(id, { fechaInicio, duracion: 'mes', precios: [{ desde: fechaInicio, valor: precio }] }, sinPagar);

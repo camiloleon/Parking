@@ -45,7 +45,8 @@ Reglas que mantienen los datos coherentes:
 - Una cuota se cobra una sola vez, aunque dos dispositivos lo intenten al tiempo.
 - Nada se borra. Los contratos terminan; los pagos, los gastos y los abonos se anulan con un motivo. `firestore.rules` lo exige.
 - Una salida no puede tener fecha futura. Si se registró por error, se deshace mientras el puesto y el carro sigan libres.
-- Un precio nuevo rige desde el día en que se cambia. Lo que ya se debía conserva su valor, salvo que se pida corregirlo.
+- `ajustes/tarifas` guarda los cambios generales de precio, cada uno con su fecha de vigencia. Al guardarlo se agrega el precio a cada contrato activo; las cuotas que empezaron antes conservan su valor.
+- Al editar un solo contrato, un precio nuevo rige desde el día en que se cambia. Lo que ya se debía conserva su valor, salvo que se pida corregirlo.
 - Los gastos y los pagos llevan fecha de hoy o del último año.
 - Las cuotas, la mora y los totales se calculan a partir de contratos y pagos. No se guardan aparte.
 - Una cuota vence al terminar el período que cubre, igual que en la versión anterior.

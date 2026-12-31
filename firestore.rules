@@ -1,4 +1,4 @@
-// REGLAS CON ACCESO DE CLIENTES (31 de diciembre de 2026)
+// REGLAS CON CAMBIO DE PRECIOS Y ACCESO DE CLIENTES (31 de diciembre de 2026)
 rules_version = '2';
 
 service cloud.firestore {
@@ -116,11 +116,13 @@ service cloud.firestore {
                   && contratoDelPuesto(getAfter(rutaPuesto(resource.data.puesto))) == id));
       }
       match /ajustes/{id} {
-        // Cómo pagar y a quién escribirle: lo ve cualquier cliente con acceso.
+        // Cómo pagar, a quién escribirle y las tarifas: lo ve cualquier cliente con acceso.
         allow get: if correoVerificado() && miAcceso().activo == true;
-        allow create, update: if esAdmin() && id in ['cobro', 'contacto']
-          && request.resource.data.texto is string
-          && request.resource.data.texto.size() <= 200;
+        allow create, update: if esAdmin()
+          && ((id in ['cobro', 'contacto']
+                && request.resource.data.texto is string
+                && request.resource.data.texto.size() <= 200)
+              || (id == 'tarifas' && request.resource.data.cambios is list));
       }
       match /accesos/{cuenta} {
         allow get: if correoVerificado() && cuenta == correo();
