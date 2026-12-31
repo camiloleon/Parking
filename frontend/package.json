@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "predeploy": "npm run build",
-    "deploy": "gh-pages -d dist",
+    "deploy": "gh-pages -d dist --add",
     "test": "vitest run pruebas/dominio.test.js pruebas/resumen.test.js",
     "test:bd": "npm run build:respaldo && cd .. && npx -y firebase-tools@15 emulators:exec --only firestore --project demo-parking \"cd frontend && vitest run --no-file-parallelism pruebas/repositorio.test.js pruebas/clientes.test.js pruebas/respaldo.test.js\"",
     "dev:local": "vite --mode emulador",
@@ -23,7 +23,6 @@
     "@fontsource-variable/red-hat-text": "^6.0.0",
     "firebase": "^12.12.1",
     "lucide-react": "^1.8.0",
-    "pocketbase": "^0.26.8",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-router-dom": "^7.14.1"

@@ -30,12 +30,16 @@ describe('resumen semanal', () => {
 
   it('separa lo vencido de lo que vence en 7 días', () => {
     const r = calcularResumen(datos({ contratos: [
-      contrato('debe', { cuotasPagadas: { 1: 'p' } }),
-      contrato('pronto', { fechaInicio: '2026-02-20' }),
-      contrato('lejos', { fechaInicio: '2026-03-10' }),
+      contrato('debe', { cuotasPagadas: { 1: 'p', 2: 'q' } }),
+      contrato('pronto', { fechaInicio: '2026-01-20', cuotasPagadas: { 1: 'p', 2: 'q' } }),
+      contrato('lejos', { fechaInicio: '2026-01-28', cuotasPagadas: { 1: 'p', 2: 'q' } }),
+      // A estos se les permitió pagar al terminar el mes.
+      contrato('debe-final', { pagaAlFinal: true, cuotasPagadas: { 1: 'p' } }),
+      contrato('pronto-final', { pagaAlFinal: true, fechaInicio: '2026-02-21' }),
+      contrato('lejos-final', { pagaAlFinal: true, fechaInicio: '2026-03-10' }),
     ] }), LUNES);
-    expect(r.vencidos.map(c => [c.id, c.saldo.totalVencido])).toEqual([['debe', 70000]]);
-    expect(r.proximos.map(c => [c.id, c.cuota.vence])).toEqual([['pronto', '2026-03-20']]);
+    expect(r.vencidos.map(c => [c.id, c.saldo.totalVencido])).toEqual([['debe', 70000], ['debe-final', 70000]]);
+    expect(r.proximos.map(c => [c.id, c.cuota.vence])).toEqual([['pronto', '2026-03-20'], ['pronto-final', '2026-03-21']]);
   });
 
   it('cuenta en la semana lo que se pagó por adelantado, sin dejarlo como deuda', () => {
