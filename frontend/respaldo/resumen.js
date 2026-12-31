@@ -1,7 +1,7 @@
 // Arma el resumen semanal con las mismas reglas que usa la app.
 import {
   NOMBRE, TOTAL_PUESTOS, armarPuestos, camarasPorQuitar, cambioProgramado, cambiosDeTarifa, estadoDeuda, fechaCorta, fechaLocal, formatoFecha, formatoPesos,
-  formatoPlaca, llavesPorDevolver, nombreMes, porVencer, precioActual, precioProgramado, resumenFinanciero, resumenMes, retiroPedido, saldoDe, sumarDias,
+  formatoPlaca, llavesPorDevolver, nombreMes, pagadoHasta, porVencer, precioActual, precioProgramado, resumenFinanciero, resumenMes, retiroPedido, saldoDe, sumarDias,
 } from '../src/datos/dominio';
 
 const suma = lista => lista.reduce((s, x) => s + x.monto, 0);
@@ -129,10 +129,10 @@ export function hojasExcel(datos, hoy = fechaLocal()) {
     const v = vehiculos.get(c.vehiculoId) || {};
     const s = saldoDe(c, hoy);
     return [...persona(c.clienteId), formatoPlaca(c.vehiculoId), v.tipo || '', v.color || '', formatoFecha(c.fechaInicio),
-      c.duracion === 'mes' ? 'Mensual' : 'Diario', precioActual(c, hoy), s.total, s.totalVencido, formatoFecha(s.pendientes[0]?.vence)];
+      c.duracion === 'mes' ? 'Mensual' : 'Diario', precioActual(c, hoy), s.total, s.totalVencido, formatoFecha(s.pendientes[0]?.vence), formatoFecha(pagadoHasta(c, hoy))];
   };
   const subida = c => { const p = precioProgramado(c, hoy); return p ? `${formatoPesos(p.valor)} desde el ${formatoFecha(p.desde)}` : ''; };
-  const TITULOS = ['Cliente', 'Cédula', 'Teléfono', 'Placa', 'Tipo', 'Vehículo', 'Desde', 'Cobro', 'Valor', 'Debe', 'Vencido', 'Vence el'];
+  const TITULOS = ['Cliente', 'Cédula', 'Teléfono', 'Placa', 'Tipo', 'Vehículo', 'Desde', 'Cobro', 'Valor', 'Debe', 'Vencido', 'Vence el', 'Pagado hasta'];
   return [
     ['Puestos', [['Puesto', ...TITULOS, 'Precio que viene', 'Llaves entregadas', 'Cámaras que ve'],
       ...armarPuestos(datos, hoy).map(p => (p.contrato

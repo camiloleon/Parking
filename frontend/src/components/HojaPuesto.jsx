@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowLeftRight, Cctv, KeyRound, LogOut, MessageCircle, Pencil, Phone } from 'lucide-react';
 import { useDatos } from '../datos/contexto';
 import {
-  camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, fechaCorta, formatoPesos, mensajeDeCobro, precioActual, precioProgramado, primeraCuotaDesde, registroDelPuesto,
+  camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, fechaCorta, formatoPesos, mensajeDeCobro, pagadoHasta, precioActual, precioProgramado, primeraCuotaDesde, registroDelPuesto,
   retiroPedido, textoPuestos,
 } from '../datos/dominio';
 import AccesoCliente from './AccesoCliente';
@@ -81,6 +81,7 @@ function Ficha({ puesto, onVer }) {
   const telefono = (cliente?.telefono || '').replace(/[^\d+]/g, '');
   const whatsapp = enlaceWhatsApp(telefono, mensajeDeCobro(puesto, datos.ajustes.find(a => a.id === 'cobro')?.texto));
   const cuotas = cuotasDe(contrato).reverse();
+  const hasta = pagadoHasta(contrato);
   const entrega = [
     contrato.entrega?.llaves ? `${contrato.entrega.llaves} ${contrato.entrega.llaves === 1 ? 'llave' : 'llaves'}` : '',
     contrato.camaras?.length ? 'acceso a la cámara' : '',
@@ -108,12 +109,12 @@ function Ficha({ puesto, onVer }) {
             <p className="text-sm">
               {debe && `Venció el ${fechaCorta(saldo.vencidas[0].vence)}`}
               {!debe && saldo.total > 0 && `Vence el ${fechaCorta(saldo.pendientes[0].vence)}`}
-              {!saldo.total && (cuotas.length ? `Pagado hasta el ${fechaCorta(cuotas[0].vence)}` : `Se cobra desde el ${fechaCorta(contrato.fechaInicio)}`)}
+              {!saldo.total && (hasta ? `Pagado hasta el ${fechaCorta(hasta)}` : `Se cobra desde el ${fechaCorta(contrato.fechaInicio)}`)}
             </p>
           </div>
           {saldo.total > 0 && <p className={`cifra text-3xl ${debe ? 'text-alerta' : ''}`}>{formatoPesos(debe ? saldo.totalVencido : saldo.total)}</p>}
         </div>
-        {saldo.total > 0 && <button onClick={() => onVer('cobrar')} className="boton boton-principal">Cobrar</button>}
+        <button onClick={() => onVer('cobrar')} className={`boton ${saldo.total ? 'boton-principal' : 'boton-secundario'}`}>{saldo.total ? 'Cobrar' : 'Cobrar por adelantado'}</button>
       </section>
 
       {registro && <RegistroPendiente ocupado registro={registro} />}

@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import { saldoDe } from '../src/datos/dominio';
 import { RAIZ, crearRepositorio } from '../src/datos/repositorio';
+import { leerPermiso } from '../src/datos/permiso';
 
 let env, db, repo;
 const HOY = '2026-03-15';
@@ -98,6 +100,25 @@ describe('operaciones', () => {
     expect(await leer('pagos', pago.id)).toMatchObject({ anulado: true, motivoAnulacion: 'valor equivocado' });
     await pagar(id, [1]);
     expect(await listar('pagos')).toHaveLength(2);
+  });
+
+  it('cobra cuotas por adelantado, una sola vez y sin dejar huecos', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await expect(pagar(id, [5])).rejects.toThrow('antes');
+    await expect(pagar(id, [40])).rejects.toThrow('ya no existe');
+    await pagar(id, [1, 2, 3, 4, 5]);
+    await expect(pagar(id, [4])).rejects.toThrow('ya estaba pagada');
+    expect((await listar('pagos')).map(p => p.cuota).sort()).toEqual([1, 2, 3, 4, 5]);
+    expect((await listar('pagos')).find(p => p.cuota === 5)).toMatchObject({ etiqueta: 'Mayo 2026', monto: 70000, fecha: HOY });
+  });
+
+  it('el adelanto sin usar se puede anular después de la salida y no deja deuda', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await pagar(id, [1, 2, 3, 4]);
+    await repo.terminarContrato(id, HOY, {}, HOY);
+    await repo.anularPago((await listar('pagos')).find(p => p.cuota === 4).id, 'se le devolvió');
+    expect(saldoDe(await leer('contratos', id), HOY).total).toBe(0);
+    await expect(pagar(id, [4])).rejects.toThrow('ya no existe');
   });
 
   it('editar: el precio nuevo no toca lo pagado y la fecha queda fija', async () => {
@@ -284,6 +305,22 @@ describe('salidas, precios y fechas', () => {
     expect(await leer('ajustes', 'cobro')).toMatchObject({ texto: 'Nequi 300' });
     await expect(repo.guardarAjuste('cobro', 'Otra', '')).rejects.toThrow('Otra persona');
     await assertFails(setDoc(doc(db, `${RAIZ}/ajustes/otro`), { texto: 'x' }));
+  });
+});
+
+describe('qué ve cada cuenta al entrar', () => {
+  const cuenta = (e, correo) => leerPermiso(e.authenticatedContext('u', { email: correo, email_verified: true }).firestore(), correo);
+  it('distingue al administrador de quien no está autorizado', async () => {
+    expect(await cuenta(env, 'jefe@example.com')).toEqual({ estado: 'admin' });
+    expect(await cuenta(env, 'extrano@example.com')).toEqual({ estado: 'sin-permiso' });
+  });
+  it('si las reglas de Firebase son viejas, lo dice en vez de culpar a la cuenta', async () => {
+    const viejas = await initializeTestEnvironment({
+      projectId: 'demo-viejas',
+      firestore: { rules: "rules_version = '2'; service cloud.firestore { match /databases/{d}/documents { match /admins/{uid} { allow get: if request.auth.uid == uid; } } }" },
+    });
+    expect(await cuenta(viejas, 'jefe@example.com')).toEqual({ estado: 'reglas-viejas' });
+    await viejas.cleanup();
   });
 });
 

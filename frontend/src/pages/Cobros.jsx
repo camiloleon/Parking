@@ -3,9 +3,9 @@ import { Check } from 'lucide-react';
 import Encabezado, { Dato } from '../components/Encabezado';
 import FormularioCobro from '../components/FormularioCobro';
 import HojaAnular from '../components/HojaAnular';
-import { Etiqueta, Hoja, Icono, Lista, Placa, Tarjeta, Vacio } from '../components/ui';
+import { Hoja, Icono, Lista, Placa, Tarjeta, Vacio } from '../components/ui';
 import { useDatos } from '../datos/contexto';
-import { cuotasDe, fechaCorta, fechaLocal, formatoPesos, nombreMes, resumenFinanciero, saldoDe } from '../datos/dominio';
+import { fechaCorta, fechaLocal, formatoPesos, nombreMes, pagadoHasta, resumenFinanciero, saldoDe } from '../datos/dominio';
 
 const PAGOS_VISIBLES = 12;
 
@@ -73,10 +73,12 @@ export default function Cobros() {
             <Tarjeta titulo="Al día">
               <Lista>
                 {alDia.map(({ contrato: c }) => (
-                  <li key={c.id} className="flex max-[359px]:flex-wrap items-center gap-3 px-5 py-3">
-                    <Placa placa={c.vehiculoId} className="text-xs w-[4.4rem] text-center shrink-0" />
-                    <span className="flex-1 min-w-0 font-semibold">{nombre(c)}</span>
-                    <Etiqueta tono="bien">{cuotasDe(c).length ? `Hasta el ${fechaCorta(cuotasDe(c).at(-1).vence)}` : `Empieza el ${fechaCorta(c.fechaInicio)}`}</Etiqueta>
+                  <li key={c.id} className="flex items-center gap-3 px-5 py-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold leading-snug">{nombre(c)}</p>
+                      <p className="text-sm text-bien mt-0.5"><Placa placa={c.vehiculoId} className="text-xs mr-1.5" />{pagadoHasta(c) ? `Hasta el ${fechaCorta(pagadoHasta(c))}` : `Empieza el ${fechaCorta(c.fechaInicio)}`}</p>
+                    </div>
+                    <button onClick={() => setCobro(c)} aria-label={`Cobrar por adelantado a ${nombre(c)}`} className="boton boton-chico boton-secundario shrink-0">Adelantar</button>
                   </li>
                 ))}
               </Lista>

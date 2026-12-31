@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useDatos } from '../datos/contexto';
-import { fechaLocal, formatoPesos, saldoDe } from '../datos/dominio';
+import { adelantoSinUsar, fechaLocal, formatoPesos, saldoDe } from '../datos/dominio';
 import { ErrorDeNegocio } from '../datos/repositorio';
 import { useGuardar } from './useGuardar';
 import { Campo, Cantidad, Casilla, MensajeError, Opciones } from './ui';
@@ -18,6 +18,7 @@ export default function FormularioSalida({ contrato, cliente, onListo }) {
   const nombre = cliente?.nombre || 'El cliente';
   // La deuda depende del día en que se va, no del día en que se registra.
   const { total: debe } = saldoDe({ ...contrato, fechaFin: yaSalio ? contrato.fechaFin : fecha });
+  const adelanto = yaSalio ? 0 : adelantoSinUsar(contrato, datos.pagos, fecha);
   const poner = llaves => setD(x => ({ ...x, llaves }));
   const una = entrega.llaves === 1;
   const sinRespuesta = entrega.llaves > 0 && d.llaves === null;
@@ -40,6 +41,11 @@ export default function FormularioSalida({ contrato, cliente, onListo }) {
       {!yaSalio && debe > 0 && (
         <p className="bg-alerta-claro rounded-xl p-4">
           <strong className="text-alerta">Con esa fecha de salida, {nombre} queda debiendo {formatoPesos(debe)}.</strong> Si sale así, la deuda sigue en Cobros.
+        </p>
+      )}
+      {adelanto > 0 && (
+        <p className="bg-aviso-claro rounded-xl p-4">
+          <strong>{nombre} pagó {formatoPesos(adelanto)} por adelantado que no alcanza a usar.</strong> Si se lo devuelves, anula ese pago en Cobros.
         </p>
       )}
       {!yaSalio && (

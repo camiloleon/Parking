@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { useMatch, useNavigate } from 'react-router-dom';
 import { auth, db } from '../firebase';
 import Aviso from '../components/Aviso';
@@ -9,10 +8,11 @@ import { MensajeError } from '../components/ui';
 import { NOMBRE } from '../datos/dominio';
 import ProveedorCliente from '../datos/ProveedorCliente';
 import ProveedorDatos from '../datos/ProveedorDatos';
-import { RAIZ } from '../datos/repositorio';
+import { leerPermiso } from '../datos/permiso';
 import { crearRepositorioCliente } from '../datos/repositorioCliente';
 import RegistroCliente from './RegistroCliente';
 
+const REGLAS = 'https://console.firebase.google.com/project/parksanjoseph/firestore/rules';
 const SIN_ACTIVAR = 'El ingreso con Google todavía no está activado en Firebase.';
 const ERRORES = {
   'auth/popup-blocked': 'El navegador bloqueó la ventana de Google. Permítela e intenta de nuevo.',
@@ -22,16 +22,6 @@ const ERRORES = {
   'auth/network-request-failed': 'No hay conexión con Google. Puede ser el internet o un bloqueo de esta red. Prueba con otra red.',
   'auth/popup-closed-by-user': 'La ventana de Google se cerró antes de terminar el ingreso.',
 };
-
-// Un administrador ve el panel; un cliente invitado, solo su cuenta.
-async function leerPermiso(correo) {
-  if ((await getDoc(doc(db, 'admins', correo))).exists()) return { estado: 'admin' };
-  const acceso = (await getDoc(doc(db, `${RAIZ}/accesos/${correo}`))).data();
-  if (acceso?.activo) return { estado: 'cliente', clienteId: acceso.clienteId };
-  // Llenó su registro y vuelve sin el enlace.
-  const suyos = await getDocs(query(collection(db, `${RAIZ}/registros`), where('correo', '==', correo), where('estado', '==', 'lleno')));
-  return suyos.empty ? { estado: 'sin-permiso' } : { estado: 'registrando', codigo: suyos.docs[0].id };
-}
 
 // Decide qué ve cada cuenta. Las reglas de Firestore exigen lo mismo, así que
 // saltarse esta pantalla no da acceso.
@@ -53,10 +43,10 @@ export default function RutaPrivada({ children }) {
       const correo = usuario.email.toLowerCase();
       let permiso;
       try {
-        permiso = await leerPermiso(correo);
+        permiso = await leerPermiso(db, correo);
       } catch (e) {
         console.error(e);
-        permiso = { estado: e.code === 'permission-denied' ? 'sin-permiso' : 'sin-conexion' };
+        permiso = { estado: 'sin-conexion' };
       }
       if (vigente === usuario) setSesion({ ...permiso, uid: usuario.uid, correo });
     });
@@ -94,7 +84,7 @@ export default function RutaPrivada({ children }) {
     );
   }
   const alEntrar = async () => {
-    const permiso = await leerPermiso(sesion.correo);
+    const permiso = await leerPermiso(db, sesion.correo);
     setSesion(s => ({ ...s, ...permiso }));
     irAlInicio();
   };
@@ -110,6 +100,15 @@ export default function RutaPrivada({ children }) {
     return (
       <Aviso titulo="Sin conexión" texto="No se pudo comprobar tu cuenta.">
         <button onClick={() => window.location.reload()} className="boton boton-principal">Reintentar</button>
+      </Aviso>
+    );
+  }
+  if (sesion.estado === 'reglas-viejas') {
+    return (
+      <Aviso titulo="Falta un ajuste en Firebase" texto="Tu cuenta no es el problema: las reglas publicadas en Firebase no son las de esta versión de la app. Avísale al administrador.">
+        <p className="text-suave">Si administras el parqueadero, copia el archivo de reglas más reciente, pégalo completo en Firestore, en la pestaña Reglas, y presiona Publicar.</p>
+        <a href={REGLAS} target="_blank" rel="noopener noreferrer" className="boton boton-secundario">Abrir las reglas en Firebase</a>
+        <button onClick={() => window.location.reload()} className="boton boton-principal">Ya las publiqué</button>
       </Aviso>
     );
   }

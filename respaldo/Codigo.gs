@@ -77,6 +77,7 @@ var Respaldo = (function(exports) {
 		return ((_datos$ajustes$find = datos.ajustes.find((a) => a.id === "tarifas")) === null || _datos$ajustes$find === void 0 ? void 0 : _datos$ajustes$find.cambios) || [];
 	};
 	var cambioProgramado = (cambios, hoy = fechaLocal()) => cambios.find((c) => c.desde > hoy) || null;
+	var sumarPeriodos = ({ fechaInicio, duracion }, n) => (duracion === "mes" ? sumarMeses : sumarDias)(fechaInicio, n);
 	var MESES = [
 		"Enero",
 		"Febrero",
@@ -91,30 +92,39 @@ var Respaldo = (function(exports) {
 		"Noviembre",
 		"Diciembre"
 	];
+	function cuotaDe(contrato, n, hoy) {
+		var _contrato$cuotasPagad2;
+		const inicio = sumarPeriodos(contrato, n - 1);
+		const vence = sumarPeriodos(contrato, n);
+		const pagoId = ((_contrato$cuotasPagad2 = contrato.cuotasPagadas) === null || _contrato$cuotasPagad2 === void 0 ? void 0 : _contrato$cuotasPagad2[n]) || null;
+		const [a, m] = inicio.split("-").map(Number);
+		return {
+			n,
+			inicio,
+			vence,
+			pagoId,
+			monto: precioEn(contrato.precios, inicio),
+			etiqueta: contrato.duracion === "mes" ? `${MESES[m - 1]} ${a}` : formatoFecha(inicio),
+			vencida: !pagoId && vence < hoy
+		};
+	}
 	function cuotasDe(contrato, hoy = fechaLocal()) {
-		const { fechaInicio, fechaFin, duracion, precios, cuotasPagadas = {} } = contrato;
-		const sumar = duracion === "mes" ? sumarMeses : sumarDias;
+		const { fechaFin, cuotasPagadas = {} } = contrato;
 		const maxPagada = Math.max(0, ...Object.keys(cuotasPagadas).map(Number));
 		const cuotas = [];
 		for (let n = 1;; n++) {
-			const inicio = sumar(fechaInicio, n - 1);
-			const causada = inicio <= hoy && (n === 1 || !fechaFin || inicio < fechaFin);
+			const cuota = cuotaDe(contrato, n, hoy);
+			const causada = cuota.inicio <= hoy && (n === 1 || !fechaFin || cuota.inicio < fechaFin);
 			if (!causada && n > maxPagada) break;
-			const pagoId = cuotasPagadas[n] || null;
-			if (!causada && !pagoId) continue;
-			const vence = sumar(fechaInicio, n);
-			const [a, m] = inicio.split("-").map(Number);
-			cuotas.push({
-				n,
-				inicio,
-				vence,
-				pagoId,
-				monto: precioEn(precios, inicio),
-				etiqueta: duracion === "mes" ? `${MESES[m - 1]} ${a}` : formatoFecha(inicio),
-				vencida: !pagoId && vence < hoy
-			});
+			if (causada || cuota.pagoId) cuotas.push(cuota);
 		}
 		return cuotas;
+	}
+	function pagadoHasta(contrato, hoy = fechaLocal()) {
+		var _contrato$cuotasPagad3;
+		let n = 0;
+		while ((_contrato$cuotasPagad3 = contrato.cuotasPagadas) === null || _contrato$cuotasPagad3 === void 0 ? void 0 : _contrato$cuotasPagad3[n + 1]) n++;
+		return n ? cuotaDe(contrato, n, hoy).vence : null;
 	}
 	function saldoDe(contrato, hoy = fechaLocal()) {
 		const pendientes = cuotasDe(contrato, hoy).filter((c) => !c.pagoId);
@@ -528,7 +538,8 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 				precioActual(c, hoy),
 				s.total,
 				s.totalVencido,
-				formatoFecha((_s$pendientes$ = s.pendientes[0]) === null || _s$pendientes$ === void 0 ? void 0 : _s$pendientes$.vence)
+				formatoFecha((_s$pendientes$ = s.pendientes[0]) === null || _s$pendientes$ === void 0 ? void 0 : _s$pendientes$.vence),
+				formatoFecha(pagadoHasta(c, hoy))
 			];
 		};
 		const subida = (c) => {
@@ -547,7 +558,8 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 			"Valor",
 			"Debe",
 			"Vencido",
-			"Vence el"
+			"Vence el",
+			"Pagado hasta"
 		];
 		return [
 			["Puestos", [[

@@ -12,6 +12,8 @@ En la [consola de Firebase](https://console.firebase.google.com/project/parksanj
 4. **Firestore Database > Datos:** crea la colección `admins`, con un documento por cada persona que va a entrar. El ID del documento es su correo de Google, en minúsculas. Agrega un campo cualquiera, por ejemplo `activo: true`.
 5. Abre la app e ingresa con Google.
 
+Si aparece **Falta un ajuste en Firebase**, las reglas publicadas no son las de `firestore.rules`: repite el paso 3. Si aparece **Esta cuenta no tiene acceso**, falta el documento del paso 4.
+
 Para quitarle el acceso a alguien, borra su documento de `admins`.
 
 ## Versión anterior
@@ -44,6 +46,7 @@ Reglas que mantienen los datos coherentes:
 - Cada operación es una transacción: se guarda completa o no se guarda.
 - Un puesto tiene un solo contrato activo, y un vehículo también.
 - Una cuota se cobra una sola vez, aunque dos dispositivos lo intenten al tiempo.
+- Un cliente activo puede pagar por adelantado hasta 12 meses (o 31 días), sin saltarse cuotas. Conservan el valor cobrado aunque después suba el precio. Si sale antes de usarlas, la app avisa cuánto sobra; para devolverlo se anula el pago.
 - Nada se borra. Los contratos terminan; los pagos, los gastos y los abonos se anulan con un motivo. `firestore.rules` lo exige.
 - Una salida no puede tener fecha futura. Si se registró por error, se deshace mientras el puesto y el carro sigan libres.
 - `ajustes/tarifas` guarda los cambios generales de precio, cada uno con su fecha de vigencia. Al guardarlo se agrega el precio a cada contrato activo; las cuotas que empezaron antes conservan su valor.

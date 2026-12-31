@@ -38,6 +38,17 @@ describe('resumen semanal', () => {
     expect(r.proximos.map(c => [c.id, c.cuota.vence])).toEqual([['pronto', '2026-03-20']]);
   });
 
+  it('cuenta en la semana lo que se pagó por adelantado, sin dejarlo como deuda', () => {
+    const d = datos({
+      contratos: [contrato('c1', { cuotasPagadas: { 1: 'a', 2: 'b', 3: 'c', 4: 'd' } })],
+      pagos: ['a', 'b', 'c', 'd'].map(id => pago(id)),
+    });
+    const r = calcularResumen(d, LUNES);
+    expect(r.entro).toBe(280000);
+    expect([r.vencidos, r.proximos]).toEqual([[], []]);
+    expect(hojasExcel(d, LUNES)[0][1][1]).toContain('10/05/2026');
+  });
+
   it('muestra lo que se anotó tarde, para que ningún pago quede sin reportar', () => {
     const r = calcularResumen(datos({ pagos: [pago('tarde', { fecha: '2026-03-01' })] }), LUNES);
     expect(r.entro).toBe(0);

@@ -3,6 +3,7 @@ import {
   armarPuestos, avisoDeInicio, buscar, camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, estadoDeuda, fechaLocal, formatoPlaca, normalizarPlaca,
   llavesPorDevolver, mensajeDeCobro, porVencer, preciosAlEditar, rangoPuestos, resumenFinanciero, resumenMes, textoPuestos, saldoDe, sumarDias, sumarMeses, mensajeDeRetiro, retiroPedido, saldoAlSalir,
   planDePrecios, precioActual, precioProgramado, preciosConCambio, preciosIniciales, primeraCuotaDesde, sinProgramado, tarifaEn,
+  adelantoSinUsar, pagadoHasta, proximasCuotas,
 } from '../src/datos/dominio';
 
 const contrato = (extra = {}) => ({
@@ -256,5 +257,38 @@ describe('cambio general de precios', () => {
     datos.ajustes = [{ id: 'tarifas', cambios: [enero] }];
     datos.contratos[2].precios = preciosConCambio(datos.contratos[2], 95000, enero.desde);
     expect(plan()).toEqual([['a', 70000, false], ['b', 95000, false], ['c', 60000, true]]);
+  });
+});
+
+describe('pago por adelantado', () => {
+  const HOY = '2026-03-15';
+  const c = (extra = {}) => contrato({ fechaInicio: '2026-01-10', precios: [{ desde: '2026-01-10', valor: 70000 }, { desde: '2026-05-01', valor: 80000 }], ...extra });
+
+  it('ofrece las cuotas que siguen, con el precio que regirá en cada una', () => {
+    expect(proximasCuotas(c(), 3, HOY).map(q => [q.n, q.etiqueta, q.monto])).toEqual([[4, 'Abril 2026', 70000], [5, 'Mayo 2026', 80000], [6, 'Junio 2026', 80000]]);
+  });
+  it('se salta las que ya están pagadas y llena primero los huecos', () => {
+    expect(proximasCuotas(c({ cuotasPagadas: { 4: 'p', 6: 'q' } }), 2, HOY).map(q => q.n)).toEqual([5, 7]);
+  });
+  it('un contrato que todavía no empieza se puede pagar desde su primera cuota', () => {
+    expect(proximasCuotas(c({ fechaInicio: '2026-04-10' }), 1, HOY)[0]).toMatchObject({ n: 1, inicio: '2026-04-10' });
+  });
+  it('no ofrece nada a quien ya salió', () => {
+    expect(proximasCuotas(c({ estado: 'terminado', fechaFin: '2026-03-01' }), 2, HOY)).toEqual([]);
+  });
+  it('dice hasta cuándo está pagado sin contar lo que está después de un hueco', () => {
+    expect(pagadoHasta(c({ cuotasPagadas: { 1: 'a', 2: 'b', 3: 'c', 4: 'd' } }), HOY)).toBe('2026-05-10');
+    expect(pagadoHasta(c({ cuotasPagadas: { 1: 'a', 2: 'b', 3: 'c', 5: 'd' } }), HOY)).toBe('2026-04-10');
+    expect(pagadoHasta(c({ fechaInicio: '2026-04-10' }), HOY)).toBeNull();
+  });
+  it('al salir, dice qué pagó y no alcanza a usar', () => {
+    const pagos = [['c', 70000], ['d', 65000]].map(([id, monto]) => ({ id, monto }));
+    const x = c({ cuotasPagadas: { 1: 'a', 2: 'b', 3: 'c', 4: 'd' } });
+    expect(adelantoSinUsar(x, pagos, HOY)).toBe(65000);
+    expect(adelantoSinUsar(x, pagos, '2026-04-11')).toBe(0);
+  });
+  it('un precio nuevo empieza en la primera cuota que no esté pagada', () => {
+    expect(primeraCuotaDesde(c({ cuotasPagadas: { 4: 'p' } }), '2026-04-01')).toBe('2026-05-10');
+    expect(primeraCuotaDesde({ fechaInicio: '2026-04-01', duracion: 'dia', cuotasPagadas: { 3: 'p' } }, '2026-04-03')).toBe('2026-04-04');
   });
 });

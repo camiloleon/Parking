@@ -5,7 +5,7 @@ import Encabezado from '../components/Encabezado';
 import { useGuardar } from '../components/useGuardar';
 import { Campo, Etiqueta, Hoja, Lista, MensajeError, Placa, Tarjeta, Vacio } from '../components/ui';
 import {
-  NOMBRE, cuotasDe, enlaceWhatsApp, fechaCorta, fechaLocal, formatoPesos, llavesPorDevolver, mensajeDeRetiro, precioActual, precioProgramado, primeraCuotaDesde,
+  NOMBRE, cuotasDe, enlaceWhatsApp, fechaCorta, fechaLocal, formatoPesos, llavesPorDevolver, mensajeDeRetiro, pagadoHasta, precioActual, precioProgramado, primeraCuotaDesde,
   retiroPedido, saldoAlSalir, saldoDe, ultimaFechaDeRetiro,
 } from '../datos/dominio';
 
@@ -60,7 +60,7 @@ function Puesto({ contrato, datos, repo }) {
 
 function Saldo({ contrato, datos }) {
   const saldo = saldoDe(contrato);
-  const cuotas = cuotasDe(contrato);
+  const hasta = pagadoHasta(contrato);
   const debe = saldo.vencidas.length > 0;
   return (
     <section className="tarjeta p-5 flex flex-col gap-3">
@@ -70,7 +70,7 @@ function Saldo({ contrato, datos }) {
           <p className="text-suave">
             {debe ? `Venció el ${fechaCorta(saldo.vencidas[0].vence)}`
               : saldo.total ? `Vence el ${fechaCorta(saldo.pendientes[0].vence)}`
-                : cuotas.length ? `Pagado hasta el ${fechaCorta(cuotas.at(-1).vence)}` : `Se cobra desde el ${fechaCorta(contrato.fechaInicio)}`}
+                : hasta ? `Pagado hasta el ${fechaCorta(hasta)}` : `Se cobra desde el ${fechaCorta(contrato.fechaInicio)}`}
           </p>
         </div>
         {saldo.total > 0 && <p className={`cifra text-3xl ${debe ? 'text-alerta' : ''}`}>{formatoPesos(debe ? saldo.totalVencido : saldo.total)}</p>}
