@@ -66,8 +66,7 @@ export function calcularResumen(datos, hoy = fechaLocal()) {
 const escapar = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 // Correo en HTML con estilos en línea: es lo que respetan Gmail y los celulares.
-// `enlaceCarpeta` va solo en el correo de quien recibe la copia completa.
-export function correoHtml(r, { avisos = [], enlaceCarpeta = '' } = {}) {
+export function correoHtml(r, { avisos = [], enlaceCarpeta }) {
   const corta = f => fechaCorta(f, r.hoy);
   const fila = (izquierda, detalle, valor, color = '#1d2433') => `<tr>
 <td style="padding:8px 8px 8px 0;border-bottom:1px solid #e3e6ec">${escapar(izquierda)}${detalle ? `<br><span style="color:#5b6475;font-size:14px">${escapar(detalle)}</span>` : ''}</td>
@@ -112,9 +111,7 @@ ${seccion('Llaves y cámaras pendientes', r.porDevolver.map(c => fila(quien(c), 
 ${seccion('Anotados tarde, con fecha de semanas anteriores', r.tardios.map(x => fila(movimiento(x)[0], [x.etiqueta, corta(x.fecha)].filter(Boolean).join(', '), formatoPesos(x.monto))))}
 ${seccion('Anulados esta semana', r.anulados.map(x => fila(movimiento(x)[0], `Motivo: ${x.motivoAnulacion}`, formatoPesos(x.monto))))}
 <h2 style="font-size:18px;margin:28px 0 4px">Copia de seguridad</h2>
-<p style="margin:4px 0">${enlaceCarpeta
-    ? `La copia de hoy quedó guardada en <a href="${escapar(enlaceCarpeta)}">Google Drive</a>. Si la aplicación se cae, abre el archivo de Excel: tiene quién está en cada puesto, su teléfono y cuánto debe. Los archivos tienen datos personales, no los reenvíes.`
-    : 'La copia de hoy quedó guardada en el Google Drive del administrador.'}</p>
+<p style="margin:4px 0">Si la aplicación se cae, abre el archivo de Excel adjunto: tiene quién está en cada puesto, su teléfono y cuánto debe. La copia también quedó en el <a href="${escapar(enlaceCarpeta)}">Google Drive del administrador</a>. Los archivos tienen cédulas y teléfonos de los clientes: no los reenvíes.</p>
 </div>`;
 }
 

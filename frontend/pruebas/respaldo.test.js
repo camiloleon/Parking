@@ -102,11 +102,8 @@ describe('copia semanal', () => {
     p.ejecutar('activar');
     p.ejecutar('activar');
     expect(p.disparadores()).toHaveLength(1);
-    const [correo, resumen] = p.mensajes;
-    expect(correo.to).toBe('admin@ejemplo.com');
-    expect(resumen.to).toBe('a@ejemplo.com,b@ejemplo.com');
-    expect(resumen.attachments).toBeUndefined();
-    expect(resumen.htmlBody).not.toContain('https://drive');
+    const [correo] = p.mensajes;
+    expect(correo.to).toBe('Admin@ejemplo.com,a@ejemplo.com,b@ejemplo.com');
     expect(correo.htmlBody).toContain('Ana Ñúñez');
     expect(correo.htmlBody).toContain('$140.000');
     expect(correo.attachments.map(a => a.getName().split('.').pop())).toEqual(['xlsx', 'json']);

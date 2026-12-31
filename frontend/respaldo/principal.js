@@ -14,15 +14,7 @@ const MAXIMO_ADJUNTOS = 15e6;
 const propiedades = () => PropertiesService.getScriptProperties();
 const ajuste = (nombre, defecto) => (propiedades().getProperty(nombre) || '').trim() || defecto;
 
-const lista = texto => texto.split(/[,;\s]+/).filter(Boolean);
-const administrador = () => Session.getEffectiveUser().getEmail();
-// La copia lleva cédulas, teléfonos y las cuentas de los clientes: por defecto
-// solo la recibe quien activó el programa. Los demás reciben el resumen.
-const conCopia = () => lista(ajuste('CORREOS_COPIA', administrador()));
-function soloResumen() {
-  const yaReciben = conCopia().map(c => c.toLowerCase());
-  return lista(ajuste('CORREOS', '')).filter(c => !yaReciben.includes(c.toLowerCase()));
-}
+const correos = () => ajuste('CORREOS', Session.getEffectiveUser().getEmail()).split(/[,;\s]+/).filter(Boolean).join(',');
 const cliente = () => crearCliente(ajuste('PROYECTO', 'parksanjoseph'), ajuste('SERVIDOR'));
 const contar = datos => Object.values(datos).reduce((s, registros) => s + registros.length, 0);
 
@@ -68,18 +60,19 @@ export function enviarResumenSemanal() {
       avisos.push('La copia completa pesa mucho para enviarla por correo. Está en Google Drive.');
     }
     const r = calcularResumen(datos, hoy);
-    const mensaje = {
+    MailApp.sendEmail({
+      to: correos(),
       name: NOMBRE,
       subject: `Resumen del parqueadero, ${fechaCorta(r.desde, hoy)} al ${fechaCorta(r.hasta, hoy)}`,
       body: 'Abre este correo en un programa que muestre HTML.',
-    };
-    MailApp.sendEmail({ ...mensaje, to: conCopia().join(','), htmlBody: correoHtml(r, { avisos, enlaceCarpeta: copia.enlace }), attachments: adjuntos });
-    if (soloResumen().length) MailApp.sendEmail({ ...mensaje, to: soloResumen().join(','), htmlBody: correoHtml(r, { avisos }) });
+      htmlBody: correoHtml(r, { avisos, enlaceCarpeta: copia.enlace }),
+      attachments: adjuntos,
+    });
     propiedades().setProperty('REGISTROS', String(total));
   } catch (e) {
     // Que falle en silencio sería peor que no tener copia.
     MailApp.sendEmail({
-      to: conCopia().join(','),
+      to: correos(),
       name: NOMBRE,
       subject: 'Falló el resumen semanal del parqueadero',
       body: `Esta semana no se completó la copia de seguridad o el envío del resumen. Las copias anteriores siguen en Google Drive.\n\nDetalle: ${e.message}`,
@@ -95,7 +88,7 @@ export function activar() {
     if (t.getHandlerFunction() === 'enviarResumenSemanal') ScriptApp.deleteTrigger(t);
   }
   ScriptApp.newTrigger('enviarResumenSemanal').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
-  console.log(`Listo. Cada lunes entre las 7 y las 8 a. m. llegará el resumen con la copia a ${conCopia().join(', ')}${soloResumen().length ? `, y solo el resumen a ${soloResumen().join(', ')}` : ''}.`);
+  console.log(`Listo. El resumen con la copia llegará cada lunes entre las 7 y las 8 a. m. a: ${correos()}`);
 }
 
 // Texto igual para registros iguales, sin importar el orden de los campos.

@@ -85,7 +85,7 @@ describe('resumen semanal', () => {
       registros: [{ id: 'r1', estado: 'lleno', puesto: 7, pago: 'nequi', datos: { nombre: 'Luz', placa: 'XYZ987' } }, { id: 'r2', estado: 'abierto', puesto: 8 }],
       ajustes: [{ id: 'tarifas', cambios: [tarifa] }],
     });
-    const html = correoHtml(calcularResumen(d, LUNES));
+    const html = correoHtml(calcularResumen(d, LUNES), { enlaceCarpeta: 'x' });
     expect(html).toContain('Puesto 1. Pidió retirarse el 20 de mar');
     expect(html.match(/Pidió retirarse/g)).toHaveLength(1);
     expect(html).toContain('Se registró para el puesto 7. Falta aceptarlo y confirmar su pago (nequi)');
