@@ -1,32 +1,37 @@
 import { useState } from 'react';
 import { ArrowLeftRight, Cctv, KeyRound, LogOut, MessageCircle, Pencil, Phone } from 'lucide-react';
 import { useDatos } from '../datos/contexto';
-import { camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, fechaCorta, formatoPesos, mensajeDeCobro, precioActual, retiroPedido, textoPuestos } from '../datos/dominio';
+import { camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, fechaCorta, formatoPesos, mensajeDeCobro, precioActual, registroDelPuesto, retiroPedido, textoPuestos } from '../datos/dominio';
 import AccesoCliente from './AccesoCliente';
 import Carro from './Carro';
 import FormularioCobro from './FormularioCobro';
 import FormularioContrato from './FormularioContrato';
 import FormularioSalida from './FormularioSalida';
+import { ComoRecibir, CrearEnlace, RegistroPendiente } from './Recibir';
 import VistaCamara, { AccesoCamara } from './VistaCamara';
 import { useGuardar } from './useGuardar';
 import { Campo, Etiqueta, Hoja, MensajeError, Placa } from './ui';
 
 const TITULOS = {
-  cobrar: 'Cobrar', editar: 'Editar datos', mover: 'Cambiar de puesto', salida: 'Registrar salida', camara: 'Cámara', recibir: 'Recibir carro',
+  cobrar: 'Cobrar', editar: 'Editar datos', mover: 'Cambiar de puesto', salida: 'Registrar salida', camara: 'Cámara', recibir: 'Recibir carro', registrar: 'Recibir carro', enlace: 'Enviar enlace', revisar: 'Revisar registro',
 };
 
 export default function HojaPuesto({ puesto, puestos, vistaInicial, onCerrar }) {
   const [vista, setVista] = useState(vistaInicial);
+  const { datos } = useDatos();
   const { contrato } = puesto;
+  const registro = registroDelPuesto(datos.registros, puesto.numero);
   const volver = () => setVista('ficha');
   const titulo = vista === 'ficha' || !TITULOS[vista] ? `Puesto ${puesto.numero}` : `${TITULOS[vista]}, puesto ${puesto.numero}`;
 
   let contenido;
   if (vista === 'camara') contenido = <CamarasDelPuesto puesto={puesto} />;
   else if (!contrato) {
-    contenido = vista === 'recibir'
-      ? <FormularioContrato puesto={puesto} onListo={volver} />
-      : <Libre numero={puesto.numero} onRecibir={() => setVista('recibir')} onCamara={() => setVista('camara')} />;
+    if (vista === 'registrar') contenido = <FormularioContrato key="registrar" puesto={puesto} onListo={volver} />;
+    else if (vista === 'revisar' && registro?.estado === 'lleno') contenido = <FormularioContrato key="revisar" puesto={puesto} registro={registro} onListo={volver} />;
+    else if (vista === 'enlace') contenido = <CrearEnlace numero={puesto.numero} onListo={volver} />;
+    else if (vista === 'recibir') contenido = <ComoRecibir onRegistrar={() => setVista('registrar')} onEnlace={() => setVista('enlace')} />;
+    else contenido = <Libre numero={puesto.numero} registro={registro} onRevisar={() => setVista('revisar')} onRecibir={() => setVista('recibir')} onCamara={() => setVista('camara')} />;
   } else if (vista === 'cobrar') contenido = <FormularioCobro contrato={contrato} cliente={puesto.cliente} onListo={volver} />;
   else if (vista === 'editar') contenido = <FormularioContrato puesto={puesto} onListo={volver} />;
   else if (vista === 'mover') contenido = <Mover puesto={puesto} puestos={puestos} onListo={onCerrar} />;
@@ -50,14 +55,15 @@ function CamarasDelPuesto({ puesto }) {
   ));
 }
 
-function Libre({ numero, onRecibir, onCamara }) {
+function Libre({ numero, registro, onRevisar, onRecibir, onCamara }) {
   return (
     <>
       <div className="patio block px-4 py-10 shadow-none border-0 text-center">
         <p className="puesto-numero text-6xl">{numero}</p>
         <p className="mt-2">Este puesto está libre</p>
       </div>
-      <button onClick={onRecibir} className="boton boton-principal">Recibir carro</button>
+      {registro && <RegistroPendiente registro={registro} onRevisar={onRevisar} />}
+      {registro?.estado !== 'lleno' && <button onClick={onRecibir} className={`boton ${registro ? 'boton-secundario' : 'boton-principal'}`}>Recibir carro</button>}
       <button onClick={onCamara} className="boton boton-secundario"><Cctv size={20} aria-hidden />Cámara del puesto</button>
     </>
   );
@@ -66,6 +72,7 @@ function Libre({ numero, onRecibir, onCamara }) {
 function Ficha({ puesto, onVer }) {
   const { datos } = useDatos();
   const { cliente, vehiculo, contrato, saldo } = puesto;
+  const registro = registroDelPuesto(datos.registros, puesto.numero);
   const deudaVieja = deudaAnterior(datos, { ...contrato, nombre: cliente?.nombre });
   const telefono = (cliente?.telefono || '').replace(/[^\d+]/g, '');
   const whatsapp = enlaceWhatsApp(telefono, mensajeDeCobro(puesto, datos.ajustes.find(a => a.id === 'cobro')?.texto));
@@ -105,6 +112,7 @@ function Ficha({ puesto, onVer }) {
         {saldo.total > 0 && <button onClick={() => onVer('cobrar')} className="boton boton-principal">Cobrar</button>}
       </section>
 
+      {registro && <RegistroPendiente ocupado registro={registro} />}
       <AvisoRetiro contrato={contrato} nombre={cliente?.nombre} onSalida={() => onVer('salida')} />
 
       {deudaVieja > 0 && <p className="bg-alerta-claro rounded-2xl p-4"><strong className="text-alerta">Además debe {formatoPesos(deudaVieja)} de un contrato anterior.</strong> Se cobra en la sección Cobros.</p>}

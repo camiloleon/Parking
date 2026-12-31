@@ -202,6 +202,15 @@ export function mensajeDeRetiro({ nombre, contrato, fecha }, hoy = fechaLocal())
   return `Hola, soy ${nombre}. Voy a entregar el puesto ${contrato.puesto}, placa ${formatoPlaca(contrato.vehiculoId)}, el ${fechaCorta(fecha, hoy)}.${llaves ? ` ¿A quién le entrego ${llaves === 1 ? 'la llave' : `las ${llaves} llaves`}?` : ''}`;
 }
 
+// Sin número, WhatsApp deja elegir a quién enviarlo.
+export const compartirPorWhatsApp = texto => `https://wa.me/?text=${encodeURIComponent(texto)}`;
+
+export const mensajeDeRegistro = (puesto, enlace) => `Hola, te escribo de ${NOMBRE}. Para tomar el puesto ${puesto}, regístrate en este enlace con tu cuenta de Google: ${enlace} Ahí ves el valor y cómo pagar. Vence en ${DIAS_INVITACION} días.`;
+
+// El registro de un puesto que todavía espera al cliente o al administrador.
+export const registroDelPuesto = (registros, numero, ahora = Date.now()) => registros.find(r => r.puesto === numero
+  && (r.estado === 'lleno' || (r.estado === 'abierto' && r.venceEn > ahora))) || null;
+
 export const mensajeDeInvitacion = (nombre, enlace) => `Hola ${nombre || ''}, desde este enlace puedes ver tu puesto y tu estado de cuenta en ${NOMBRE}. Entra con tu cuenta de Google: ${enlace} Sirve una sola vez y vence en ${DIAS_INVITACION} días.`;
 
 // Una cámara ve varios puestos, y el contrato guarda cuáles se le compartieron

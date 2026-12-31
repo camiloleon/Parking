@@ -67,5 +67,6 @@ export async function sembrar() {
   await repo.registrarGasto({ fecha: hoy, categoria: 'mantenimiento', descripcion: 'Pintura para las líneas', monto: 45000 }, 'gasto-2');
   await repo.guardarAjuste('cobro', 'Nequi 300 000 0000');
   await repo.guardarAjuste('contacto', '300 000 0000');
+  await repo.abrirRegistro(7, { auto: 70000, camioneta: 80000, fechaInicio: hoy, comoPagar: 'Nequi 300 000 0000', contacto: '300 000 0000' }, hoy);
   await repo.guardarDeuda(null, { nombre: 'el banco', cuota: 300000, cuotas: 20, primeraFecha: sumarMeses(`${mes}-05`, -7), pagadasAntes: 8 });
 }

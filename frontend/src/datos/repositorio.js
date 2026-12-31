@@ -9,7 +9,7 @@ import {
 } from './dominio';
 
 export const RAIZ = 'parqueaderos/san-joseph';
-export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos', 'camaras', 'ajustes', 'accesos', 'invitaciones', 'retiros'];
+export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos', 'camaras', 'ajustes', 'accesos', 'invitaciones', 'retiros', 'registros'];
 
 // Error con un mensaje pensado para mostrarse en pantalla.
 export class ErrorDeNegocio extends Error {}
@@ -108,14 +108,18 @@ export function crearRepositorio(db, uid) {
 
   // Un cliente que vuelve (misma cédula) o un carro conocido (misma placa)
   // reutilizan su registro, y así conservan el historial.
-  async function ocuparPuesto(numero, formulario, hoy = fechaLocal()) {
+  // `solicitud`: el registro que llenó el propio cliente ({ codigo, metodo,
+  // mismaPersona }). Se acepta, se cobra y se le da acceso en el mismo paso.
+  async function ocuparPuesto(numero, formulario, hoy = fechaLocal(), solicitud = null) {
     const f = validarFormulario(formulario);
     exigirInicioPosible(f.fechaInicio, hoy);
-    const clienteExistente = await clientePorCedula(f.cedula);
+    exigir(!solicitud?.metodo || f.fechaInicio <= hoy, 'El contrato empieza después: anota el pago ese día, en Cobros.');
+    const porCedula = await clientePorCedula(f.cedula);
     const rPuesto = refPuesto(numero);
     const rVehiculo = ref('vehiculos', f.placa);
-    const rCliente = clienteExistente ? ref('clientes', clienteExistente) : doc(col('clientes'));
+    const rClienteNuevo = doc(col('clientes'));
     const rContrato = doc(col('contratos'));
+    const rPago = doc(col('pagos'));
     await runTransaction(db, async tx => {
       const puesto = await tx.get(rPuesto);
       // Un reintento automático encuentra lo que él mismo alcanzó a guardar.
@@ -123,8 +127,42 @@ export function crearRepositorio(db, uid) {
       const vehiculo = await tx.get(rVehiculo);
       exigir(!puesto.data()?.contratoId, `El puesto ${numero} ya está ocupado.`);
       exigir(!vehiculo.data()?.contratoId, `El vehículo ${f.placa} ya tiene un puesto asignado.`);
+
+      let clienteExistente = porCedula;
+      let rAcceso = null;
+      if (solicitud) {
+        const registro = (await tx.get(ref('registros', solicitud.codigo))).data();
+        exigir(registro?.estado === 'lleno', 'Este registro ya se aceptó o se anuló.');
+        const rCuenta = ref('accesos', registro.correo);
+        const cuenta = (await tx.get(rCuenta)).data();
+        const deLaCuenta = cuenta?.activo ? cuenta.clienteId : null;
+        // La cédula la escribió el cliente: con una ajena entraría a la cuenta de otro.
+        exigir(!deLaCuenta || !porCedula || porCedula === deLaCuenta, 'Esa cédula ya es de otro cliente. Revísala con él.');
+        exigir(deLaCuenta || !porCedula || solicitud.mismaPersona, 'Esa cédula ya está registrada. Confirma que es la misma persona.');
+        clienteExistente = deLaCuenta || porCedula;
+        if (!deLaCuenta) rAcceso = rCuenta;
+      }
+      const rCliente = clienteExistente ? ref('clientes', clienteExistente) : rClienteNuevo;
+      const cedula = f.cedula || (clienteExistente && (await tx.get(rCliente)).data()?.cedula) || '';
+      const contrato = {
+        clienteId: rCliente.id, vehiculoId: f.placa, puesto: numero, estado: 'activo',
+        duracion: f.duracion, fechaInicio: f.fechaInicio, fechaFin: null,
+        precios: [{ desde: f.fechaInicio, valor: f.precio }],
+        cuotasPagadas: solicitud?.metodo ? { 1: rPago.id } : {},
+        movimientos: [], entrega: f.entrega, camaras: formulario.camaras || [],
+      };
+      if (solicitud) tx.update(ref('registros', solicitud.codigo), { estado: 'aceptado', contratoId: rContrato.id, ...cambiado() });
+      if (rAcceso) tx.set(rAcceso, { clienteId: rCliente.id, activo: true, registro: solicitud.codigo, ...cambiado() });
+      if (solicitud?.metodo) {
+        const [cuota] = cuotasDe(contrato, hoy);
+        tx.set(rPago, {
+          contratoId: rContrato.id, clienteId: rCliente.id, vehiculoId: f.placa, puesto: numero,
+          cuota: 1, etiqueta: cuota.etiqueta, monto: cuota.monto, fecha: hoy, metodo: solicitud.metodo,
+          anulado: false, ...creado(),
+        });
+      }
       tx.set(rCliente, {
-        nombre: f.nombre, cedula: f.cedula, telefono: f.telefono,
+        nombre: f.nombre, cedula, telefono: f.telefono,
         ...(clienteExistente ? cambiado() : creado()),
       }, { merge: true });
       tx.set(rVehiculo, {
@@ -132,12 +170,7 @@ export function crearRepositorio(db, uid) {
         clienteId: rCliente.id, contratoId: rContrato.id,
         ...(vehiculo.exists() ? cambiado() : creado()),
       }, { merge: true });
-      tx.set(rContrato, {
-        clienteId: rCliente.id, vehiculoId: f.placa, puesto: numero, estado: 'activo',
-        duracion: f.duracion, fechaInicio: f.fechaInicio, fechaFin: null,
-        precios: [{ desde: f.fechaInicio, valor: f.precio }],
-        cuotasPagadas: {}, movimientos: [], entrega: f.entrega, camaras: formulario.camaras || [], ...creado(),
-      });
+      tx.set(rContrato, { ...contrato, ...creado() });
       tx.set(rPuesto, { numero, contratoId: rContrato.id, ...cambiado() }, { merge: true });
     });
     return rContrato.id;
@@ -434,6 +467,41 @@ export function crearRepositorio(db, uid) {
     return codigo;
   }
 
+  // Abre un enlace para que el cliente se registre solo en un puesto. Lleva el
+  // precio y los datos para pagar, porque esa persona todavía no puede leer nada más.
+  async function abrirRegistro(puesto, { auto, camioneta, fechaInicio, comoPagar = '', contacto = '' }, hoy = fechaLocal(), ahora = Date.now()) {
+    exigir([auto, camioneta].every(v => Number.isFinite(v) && v > 0), 'El precio debe ser mayor que cero.');
+    exigir(esFecha(fechaInicio), 'Elige desde cuándo se cobra.');
+    exigirInicioPosible(fechaInicio, hoy);
+    const codigo = codigoSecreto();
+    const previos = await getDocs(query(col('registros'), where('puesto', '==', puesto)));
+    await runTransaction(db, async tx => {
+      exigir(!(await tx.get(refPuesto(puesto))).data()?.contratoId, `El puesto ${puesto} ya está ocupado.`);
+      const abiertos = [];
+      for (const d of previos.docs) {
+        const { estado } = (await tx.get(d.ref)).data();
+        exigir(estado !== 'lleno', 'Alguien ya llenó el registro de este puesto. Revísalo primero.');
+        if (estado === 'abierto') abiertos.push(d.ref);
+      }
+      abiertos.forEach(r => tx.update(r, { estado: 'anulado', ...cambiado() }));
+      tx.set(ref('registros', codigo), {
+        puesto, tarifas: { auto, camioneta }, fechaInicio, comoPagar, contacto,
+        estado: 'abierto', correo: null, venceEn: ahora + DIAS_INVITACION * 86400000, ...creado(),
+      });
+    });
+    return codigo;
+  }
+
+  async function anularRegistro(codigo) {
+    await runTransaction(db, async tx => {
+      const r = ref('registros', codigo);
+      const estado = (await tx.get(r)).data()?.estado;
+      if (estado === 'anulado') return;
+      exigir(estado !== 'aceptado', 'Este registro ya se aceptó.');
+      tx.update(r, { estado: 'anulado', ...cambiado() });
+    });
+  }
+
   // Cierra la entrada de todas las cuentas del cliente y sus invitaciones.
   async function quitarAcceso(clienteId) {
     const [cuentas, invitaciones] = await Promise.all(['accesos', 'invitaciones']
@@ -453,7 +521,7 @@ export function crearRepositorio(db, uid) {
   const descartarRetiro = (contratoId, fecha) => cambiarRetiro(db, uid, contratoId, { fecha, estado: 'cancelado' });
 
   return {
-    invitarCliente, quitarAcceso, descartarRetiro,
+    abrirRegistro, anularRegistro, invitarCliente, quitarAcceso, descartarRetiro,
     ocuparPuesto, editarContrato, moverContrato, terminarContrato, deshacerSalida, actualizarDevolucion,
     marcarCamara,
     registrarPagos, anularPago, registrarGasto, anularGasto,
