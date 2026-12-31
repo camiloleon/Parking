@@ -2,12 +2,12 @@
 
 Cada lunes, entre las 7 y las 8 a. m., llega un correo con el resumen de lunes a domingo: lo que hay por resolver en la app, pagos vencidos, por vencer y recibidos, gastos, deuda, quién entró y quién salió, y qué se anuló.
 
-El correo del administrador trae además la copia:
+El correo trae además la copia de seguridad:
 
 - **Un Excel** que se entiende sin la aplicación: quién está en cada puesto, su teléfono y cuánto debe.
 - **Un archivo `.json`** con todos los datos, para restaurar la base.
 
-Los dos archivos quedan también en su Google Drive, en la carpeta "Parking San Joseph - Copias de seguridad". Las copias no se borran solas.
+Los dos archivos quedan también en el Google Drive del administrador, en la carpeta "Parking San Joseph - Copias de seguridad". Las copias no se borran solas.
 
 Lo hace un programa de [Google Apps Script](https://script.google.com) en la cuenta de Google del administrador. No tiene costo, no necesita un computador encendido y no usa claves.
 
@@ -28,19 +28,16 @@ Los permisos son: leer y escribir la base, crear archivos en Drive (solo ve los 
 
 Si Google muestra "Se bloqueó esta app", o el error dice que Firestore no está habilitado, no sigas: hay que asociar el programa al proyecto de Google Cloud `parksanjoseph`, y dejar la pantalla de consentimiento **en producción**. En modo de prueba, el permiso vence a los 7 días y el envío se detiene.
 
-## Quién recibe qué
+## Quién lo recibe
 
-| Propiedad | Qué recibe | Si no la agregas |
-|---|---|---|
-| `CORREOS` | El resumen, sin archivos | Solo lo recibe el administrador |
-| `CORREOS_COPIA` | El resumen con la copia completa | La cuenta que activó el programa |
+Todos los correos de `CORREOS` reciben el resumen y los dos archivos. Tienen cédulas, teléfonos y las cuentas de los clientes, así que agrega solo a personas de confianza. Si no agregas esa propiedad, llega solo a la cuenta que activó el programa. La carpeta de Drive la abre solo esa cuenta, salvo que la compartas.
 
-La copia tiene cédulas, teléfonos y las cuentas de los clientes. Conviene que otra persona de confianza también la reciba, por si se pierde el acceso a la cuenta del administrador. Para eso, escribe los dos correos en `CORREOS_COPIA`.
+Para cambiar los destinatarios, edita `CORREOS`. No hay que volver a activar nada.
 
 ## Si algo falla
 
 - **Se cae la aplicación:** abre el Excel más reciente.
-- **Falló la copia o el envío:** llega un correo a quien recibe la copia, con el error.
+- **Falló la copia o el envío:** llega un correo a los mismos destinatarios, con el error.
 - **Un lunes no llega nada:** revisa **Ejecuciones** en Apps Script.
 - **Hay menos registros que la semana anterior:** el correo lo advierte en rojo. La aplicación nunca borra datos, así que es señal de un problema.
 

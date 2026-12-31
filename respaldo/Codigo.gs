@@ -472,7 +472,7 @@ var Respaldo = (function(exports) {
 		};
 	}
 	var escapar = (t) => String(t !== null && t !== void 0 ? t : "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-	function correoHtml(r, { avisos = [], enlaceCarpeta = "" } = {}) {
+	function correoHtml(r, { avisos = [], enlaceCarpeta }) {
 		const corta = (f) => fechaCorta(f, r.hoy);
 		const fila = (izquierda, detalle, valor, color = "#1d2433") => `<tr>
 <td style="padding:8px 8px 8px 0;border-bottom:1px solid #e3e6ec">${escapar(izquierda)}${detalle ? `<br><span style="color:#5b6475;font-size:14px">${escapar(detalle)}</span>` : ""}</td>
@@ -508,7 +508,7 @@ ${seccion("Llaves y cámaras pendientes", r.porDevolver.map((c) => fila(quien(c)
 ${seccion("Anotados tarde, con fecha de semanas anteriores", r.tardios.map((x) => fila(movimiento(x)[0], [x.etiqueta, corta(x.fecha)].filter(Boolean).join(", "), formatoPesos(x.monto))))}
 ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `Motivo: ${x.motivoAnulacion}`, formatoPesos(x.monto))))}
 <h2 style="font-size:18px;margin:28px 0 4px">Copia de seguridad</h2>
-<p style="margin:4px 0">${enlaceCarpeta ? `La copia de hoy quedó guardada en <a href="${escapar(enlaceCarpeta)}">Google Drive</a>. Si la aplicación se cae, abre el archivo de Excel: tiene quién está en cada puesto, su teléfono y cuánto debe. Los archivos tienen datos personales, no los reenvíes.` : "La copia de hoy quedó guardada en el Google Drive del administrador."}</p>
+<p style="margin:4px 0">Si la aplicación se cae, abre el archivo de Excel adjunto: tiene quién está en cada puesto, su teléfono y cuánto debe. La copia también quedó en el <a href="${escapar(enlaceCarpeta)}">Google Drive del administrador</a>. Los archivos tienen cédulas y teléfonos de los clientes: no los reenvíes.</p>
 </div>`;
 	}
 	function hojasExcel(datos, hoy = fechaLocal()) {
@@ -667,13 +667,7 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 	var MAXIMO_ADJUNTOS = 15e6;
 	var propiedades = () => PropertiesService.getScriptProperties();
 	var ajuste = (nombre, defecto) => (propiedades().getProperty(nombre) || "").trim() || defecto;
-	var lista = (texto) => texto.split(/[,;\s]+/).filter(Boolean);
-	var administrador = () => Session.getEffectiveUser().getEmail();
-	var conCopia = () => lista(ajuste("CORREOS_COPIA", administrador()));
-	function soloResumen() {
-		const yaReciben = conCopia().map((c) => c.toLowerCase());
-		return lista(ajuste("CORREOS", "")).filter((c) => !yaReciben.includes(c.toLowerCase()));
-	}
+	var correos = () => ajuste("CORREOS", Session.getEffectiveUser().getEmail()).split(/[,;\s]+/).filter(Boolean).join(",");
 	var cliente = () => crearCliente(ajuste("PROYECTO", "parksanjoseph"), ajuste("SERVIDOR"));
 	var contar = (datos) => Object.values(datos).reduce((s, registros) => s + registros.length, 0);
 	function carpeta() {
@@ -723,29 +717,21 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 				avisos.push("La copia completa pesa mucho para enviarla por correo. Está en Google Drive.");
 			}
 			const r = calcularResumen(datos, hoy);
-			const mensaje = {
+			MailApp.sendEmail({
+				to: correos(),
 				name: NOMBRE,
 				subject: `Resumen del parqueadero, ${fechaCorta(r.desde, hoy)} al ${fechaCorta(r.hasta, hoy)}`,
-				body: "Abre este correo en un programa que muestre HTML."
-			};
-			MailApp.sendEmail({
-				...mensaje,
-				to: conCopia().join(","),
+				body: "Abre este correo en un programa que muestre HTML.",
 				htmlBody: correoHtml(r, {
 					avisos,
 					enlaceCarpeta: copia.enlace
 				}),
 				attachments: adjuntos
 			});
-			if (soloResumen().length) MailApp.sendEmail({
-				...mensaje,
-				to: soloResumen().join(","),
-				htmlBody: correoHtml(r, { avisos })
-			});
 			propiedades().setProperty("REGISTROS", String(total));
 		} catch (e) {
 			MailApp.sendEmail({
-				to: conCopia().join(","),
+				to: correos(),
 				name: NOMBRE,
 				subject: "Falló el resumen semanal del parqueadero",
 				body: `Esta semana no se completó la copia de seguridad o el envío del resumen. Las copias anteriores siguen en Google Drive.\n\nDetalle: ${e.message}`
@@ -757,7 +743,7 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 		enviarResumenSemanal();
 		for (const t of ScriptApp.getProjectTriggers()) if (t.getHandlerFunction() === "enviarResumenSemanal") ScriptApp.deleteTrigger(t);
 		ScriptApp.newTrigger("enviarResumenSemanal").timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
-		console.log(`Listo. Cada lunes entre las 7 y las 8 a. m. llegará el resumen con la copia a ${conCopia().join(", ")}${soloResumen().length ? `, y solo el resumen a ${soloResumen().join(", ")}` : ""}.`);
+		console.log(`Listo. El resumen con la copia llegará cada lunes entre las 7 y las 8 a. m. a: ${correos()}`);
 	}
 	var canonico = (v) => JSON.stringify(v, (_, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x);
 	function ultimaCopia() {
