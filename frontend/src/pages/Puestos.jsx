@@ -96,6 +96,10 @@ function Pendientes({ datos, puestos, onAbrir }) {
   const clientes = new Map(datos.clientes.map(c => [c.id, c]));
   const ocupados = puestos.filter(p => p.contrato);
   const asuntos = [
+    ...datos.registros.filter(r => r.estado === 'lleno').map(r => ({
+      id: `registro-${r.id}`, placa: r.datos.placa, titulo: `${r.datos.nombre} se registró`, tono: 'aviso', etiqueta: 'Registro',
+      detalle: `Puesto ${r.puesto}, ${r.pago ? `dice que pagó por ${r.pago}` : 'falta el pago'}`, abrir: () => onAbrir(r.puesto),
+    })),
     ...ocupados.map(p => ({ p, retiro: retiroPedido(p.contrato, datos.retiros) })).filter(x => x.retiro)
       .sort((a, b) => a.retiro.fecha.localeCompare(b.retiro.fecha))
       .map(({ p, retiro }) => ({

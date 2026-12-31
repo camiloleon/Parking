@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { useMatch, useNavigate } from 'react-router-dom';
 import { auth, db } from '../firebase';
 import Aviso from '../components/Aviso';
@@ -11,6 +11,7 @@ import ProveedorCliente from '../datos/ProveedorCliente';
 import ProveedorDatos from '../datos/ProveedorDatos';
 import { RAIZ } from '../datos/repositorio';
 import { crearRepositorioCliente } from '../datos/repositorioCliente';
+import RegistroCliente from './RegistroCliente';
 
 const SIN_ACTIVAR = 'El ingreso con Google todavía no está activado en Firebase.';
 const ERRORES = {
@@ -26,13 +27,17 @@ const ERRORES = {
 async function leerPermiso(correo) {
   if ((await getDoc(doc(db, 'admins', correo))).exists()) return { estado: 'admin' };
   const acceso = (await getDoc(doc(db, `${RAIZ}/accesos/${correo}`))).data();
-  return acceso?.activo ? { estado: 'cliente', clienteId: acceso.clienteId } : { estado: 'sin-permiso' };
+  if (acceso?.activo) return { estado: 'cliente', clienteId: acceso.clienteId };
+  // Llenó su registro y vuelve sin el enlace.
+  const suyos = await getDocs(query(collection(db, `${RAIZ}/registros`), where('correo', '==', correo), where('estado', '==', 'lleno')));
+  return suyos.empty ? { estado: 'sin-permiso' } : { estado: 'registrando', codigo: suyos.docs[0].id };
 }
 
 // Decide qué ve cada cuenta. Las reglas de Firestore exigen lo mismo, así que
 // saltarse esta pantalla no da acceso.
 export default function RutaPrivada({ children }) {
   const invitacion = useMatch('/invitacion/:codigo')?.params.codigo;
+  const enlaceDeRegistro = useMatch('/registro/:codigo')?.params.codigo;
   const navegar = useNavigate();
   const [sesion, setSesion] = useState({ estado: 'cargando' });
   const [error, setError] = useState('');
@@ -81,19 +86,23 @@ export default function RutaPrivada({ children }) {
 
   if (sesion.estado === 'cargando') return <Aviso titulo="Cargando…" />;
   const irAlInicio = () => navegar('/', { replace: true });
-  if (invitacion && sesion.estado === 'admin') {
+  if ((invitacion || enlaceDeRegistro) && sesion.estado === 'admin') {
     return (
-      <Aviso titulo="Este enlace es para un cliente" texto="Entraste con una cuenta de administrador, así que la invitación no se usó. Envíasela al cliente.">
+      <Aviso titulo="Este enlace es para un cliente" texto="Entraste con una cuenta de administrador, así que no se usó. Envíaselo al cliente.">
         <button onClick={irAlInicio} className="boton boton-principal">Ir a Puestos</button>
       </Aviso>
     );
   }
-  if (invitacion && ['cliente', 'sin-permiso'].includes(sesion.estado)) {
-    return <AceptarInvitacion codigo={invitacion} sesion={sesion} onAceptada={async () => {
-      const permiso = await leerPermiso(sesion.correo);
-      setSesion(s => ({ ...s, ...permiso }));
-      irAlInicio();
-    }} />;
+  const alEntrar = async () => {
+    const permiso = await leerPermiso(sesion.correo);
+    setSesion(s => ({ ...s, ...permiso }));
+    irAlInicio();
+  };
+  const conCuenta = ['cliente', 'sin-permiso', 'registrando'].includes(sesion.estado);
+  if (invitacion && conCuenta) return <AceptarInvitacion codigo={invitacion} sesion={sesion} onAceptada={alEntrar} />;
+  if (conCuenta && (enlaceDeRegistro || sesion.estado === 'registrando')) {
+    const codigo = enlaceDeRegistro || sesion.codigo;
+    return <RegistroCliente key={codigo} codigo={codigo} sesion={sesion} onAceptado={() => alEntrar().catch(() => window.location.reload())} />;
   }
   if (sesion.estado === 'cliente') return <ProveedorCliente key={`${sesion.uid}-${sesion.clienteId}`} {...sesion} />;
   if (sesion.estado === 'admin') return <ProveedorDatos key={sesion.uid} uid={sesion.uid}>{children}</ProveedorDatos>;
@@ -115,7 +124,7 @@ export default function RutaPrivada({ children }) {
     );
   }
   return (
-    <Aviso titulo={NOMBRE} texto={invitacion ? 'Te invitaron a ver tu puesto y tu estado de cuenta. Entra con tu cuenta de Google.' : 'Entra con tu cuenta de Google.'}>
+    <Aviso titulo={NOMBRE} texto={enlaceDeRegistro ? 'Regístrate para tomar tu puesto. Entra con tu cuenta de Google.' : invitacion ? 'Te invitaron a ver tu puesto y tu estado de cuenta. Entra con tu cuenta de Google.' : 'Entra con tu cuenta de Google.'}>
       <button onClick={entrar} className="boton boton-principal">Ingresar con Google</button>
       {espera && (
         <p role="status">

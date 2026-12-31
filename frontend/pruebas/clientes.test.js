@@ -175,3 +175,105 @@ describe('retiro', () => {
     await expect(ana.repo.pedirRetiro(contratoAna, '2026-08-01', HOY)).rejects.toThrow('tres meses');
   });
 });
+
+describe('registro que llena el cliente', () => {
+  const precios = { auto: 70000, camioneta: 80000, fechaInicio: HOY, comoPagar: 'Nequi 300' };
+  const suForm = extra => ({ nombre: 'Caro', telefono: '300 111 2233', cedula: '3', placa: 'ccc-333', tipo: 'camioneta', color: 'azul', ...extra });
+  const recibir = (registro, extra) => ({ ...registro.datos, duracion: 'mes', precio: registro.tarifas[registro.datos.tipo], fechaInicio: registro.fechaInicio, llaves: 1, ...extra });
+  let caro, codigo;
+  beforeEach(async () => {
+    caro = cuenta('caro');
+    codigo = await repo.abrirRegistro(5, precios, HOY);
+  });
+
+  it('se registra, avisa el pago y queda recibido con su primera cuota y su acceso', async () => {
+    await caro.repo.llenarRegistro(codigo, suForm());
+    await caro.repo.avisarPago(codigo, 'nequi');
+    // Nada existe todavía: ni contrato ni pago ni acceso.
+    expect((await leer('puestos', 5))?.contratoId).toBeUndefined();
+    await assertFails(getDoc(r(caro.bd, 'ajustes', 'cobro')));
+    const registro = await leer('registros', codigo);
+    expect(registro).toMatchObject({ estado: 'lleno', pago: 'nequi', datos: { placa: 'CCC333', tipo: 'camioneta' } });
+    const id = await repo.ocuparPuesto(5, recibir(registro), HOY, { codigo, metodo: 'nequi' });
+    const c = await leer('contratos', id);
+    const pagos = (await suyos(caro.bd, 'pagos', c.clienteId, vigentes)).docs.map(d => d.data());
+    expect(pagos).toHaveLength(1);
+    expect(pagos[0]).toMatchObject({ monto: 80000, cuota: 1, contratoId: id });
+    expect(Object.keys(c.cuotasPagadas)).toEqual(['1']);
+    expect((await leer('registros', codigo))).toMatchObject({ estado: 'aceptado', contratoId: id });
+    await expect(caro.repo.llenarRegistro(codigo, suForm())).rejects.toThrow('ya no sirve');
+  });
+
+  it('el enlace muestra el cambio de precio que viene, y el contrato lo trae', async () => {
+    const visto = { cambios: [], precios: Object.fromEntries((await getDocs(query(collection(jefe, `${RAIZ}/contratos`), where('estado', '==', 'activo')))).docs.map(d => [d.id, d.data().precios])) };
+    const tarifa = { auto: { mes: 75000, dia: 10000 }, camioneta: { mes: 90000, dia: 12000 } };
+    await repo.cambiarPrecios({ desde: '2026-04-01', tarifa, valores: {} }, visto, HOY);
+    codigo = await repo.abrirRegistro(5, { ...precios, auto: 65000 }, HOY);
+    const proximo = { desde: '2026-04-01', valor: 90000 };
+    expect((await leer('registros', codigo)).proximos).toEqual({ auto: null, camioneta: proximo });
+    await caro.repo.llenarRegistro(codigo, suForm());
+    const id = await repo.ocuparPuesto(5, recibir(await leer('registros', codigo)), HOY, { codigo });
+    expect((await leer('contratos', id)).precios).toEqual([{ desde: HOY, valor: 80000 }, proximo]);
+  });
+
+  it('sin pago recibido queda la cuota por cobrar', async () => {
+    await caro.repo.llenarRegistro(codigo, suForm());
+    const id = await repo.ocuparPuesto(5, recibir(await leer('registros', codigo)), HOY, { codigo });
+    expect((await leer('contratos', id)).cuotasPagadas).toEqual({});
+  });
+
+  it('una cédula ajena no abre la cuenta de otro', async () => {
+    await caro.repo.llenarRegistro(codigo, suForm({ cedula: '1' }));
+    const f = recibir(await leer('registros', codigo));
+    await expect(repo.ocuparPuesto(5, f, HOY, { codigo })).rejects.toThrow('misma persona');
+    expect((await leer('clientes', clienteAna)).nombre).toBe('Ana');
+    await assertFails(suyos(caro.bd, 'contratos', clienteAna));
+  });
+
+  it('un cliente con acceso registra otro carro y ve los dos; sin cédula no pierde la que tenía', async () => {
+    await ana.repo.llenarRegistro(codigo, suForm({ nombre: 'Ana', cedula: '' }));
+    await repo.ocuparPuesto(5, recibir(await leer('registros', codigo)), HOY, { codigo });
+    expect((await suyos(ana.bd, 'contratos', clienteAna)).size).toBe(2);
+    expect((await leer('clientes', clienteAna)).cedula).toBe('1');
+  });
+
+  it('solo lo ve y lo cambia quien lo llenó', async () => {
+    await caro.repo.llenarRegistro(codigo, suForm());
+    const otro = cuenta('otro');
+    await assertFails(getDoc(r(otro.bd, 'registros', codigo)));
+    await assertFails(getDocs(collection(otro.bd, `${RAIZ}/registros`)));
+    await assertFails(updateDoc(r(otro.bd, 'registros', codigo), { correo: otro.correo }));
+    expect((await getDocs(query(collection(caro.bd, `${RAIZ}/registros`), where('correo', '==', caro.correo), where('estado', '==', 'lleno')))).size).toBe(1);
+    await caro.repo.llenarRegistro(codigo, suForm({ placa: 'DDD444' }));
+    expect((await leer('registros', codigo)).datos.placa).toBe('DDD444');
+  });
+
+  it('no puede cambiar el precio, aceptarse solo ni darse acceso', async () => {
+    await caro.repo.llenarRegistro(codigo, suForm());
+    const suyo = r(caro.bd, 'registros', codigo);
+    await assertFails(updateDoc(suyo, { 'tarifas.camioneta': 1, llenadoEn: serverTimestamp() }));
+    await assertFails(updateDoc(suyo, { puesto: 1, llenadoEn: serverTimestamp() }));
+    await assertFails(updateDoc(suyo, { estado: 'aceptado', llenadoEn: serverTimestamp() }));
+    await assertFails(setDoc(r(caro.bd, 'accesos', caro.correo), { clienteId: clienteAna, activo: true, registro: codigo, actualizadoEn: serverTimestamp(), actualizadoPor: 'caro' }));
+    await assertFails(setDoc(r(caro.bd, 'registros', 'f'.repeat(32)), { estado: 'abierto', correo: null, puesto: 6, venceEn: 9e15 }));
+  });
+
+  it('vencido o reemplazado no sirve, y uno lleno no se reemplaza sin revisarlo', async () => {
+    const vencido = await repo.abrirRegistro(6, precios, HOY, Date.now() - 8 * 86400000);
+    await expect(caro.repo.llenarRegistro(vencido, suForm())).rejects.toThrow('ya no sirve');
+    await assertFails(updateDoc(r(caro.bd, 'registros', vencido), { estado: 'lleno', correo: caro.correo, datos: { ...suForm(), placa: 'CCC333' }, pago: '', llenadoEn: serverTimestamp() }));
+    const nuevo = await repo.abrirRegistro(5, precios, HOY);
+    await expect(caro.repo.llenarRegistro(codigo, suForm())).rejects.toThrow();
+    await caro.repo.llenarRegistro(nuevo, suForm());
+    await expect(repo.abrirRegistro(5, precios, HOY)).rejects.toThrow('ya llenó');
+    await repo.anularRegistro(nuevo);
+    await expect(repo.ocuparPuesto(5, suForm({ duracion: 'mes', precio: 1, fechaInicio: HOY }), HOY, { codigo: nuevo })).rejects.toThrow('se anuló');
+  });
+
+  it('si el puesto se ocupó mientras tanto, no se pierde el registro', async () => {
+    await caro.repo.llenarRegistro(codigo, suForm());
+    await repo.ocuparPuesto(5, form({ nombre: 'Dora', cedula: '9', placa: 'EEE555' }), HOY);
+    await expect(repo.ocuparPuesto(5, recibir(await leer('registros', codigo)), HOY, { codigo })).rejects.toThrow('ya está ocupado');
+    expect((await leer('registros', codigo)).estado).toBe('lleno');
+  });
+});

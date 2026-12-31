@@ -1,4 +1,4 @@
-// REGLAS CON CAMBIO DE PRECIOS Y ACCESO DE CLIENTES (31 de diciembre de 2026)
+// REGLAS CON REGISTRO DE CLIENTES Y PRECIOS (31 de diciembre de 2026, versión 3)
 rules_version = '2';
 
 service cloud.firestore {
@@ -42,6 +42,31 @@ service cloud.firestore {
         && get(base('invitaciones/' + d.invitacion)).data.clienteId == d.clienteId
         && getAfter(base('invitaciones/' + d.invitacion)).data.estado == 'usada'
         && getAfter(base('invitaciones/' + d.invitacion)).data.usadaPor == correo();
+    }
+
+    // Un registro lo abre un administrador con un código secreto y lo llena el
+    // cliente. No crea nada más: el contrato lo crea el administrador al aceptarlo.
+    function registroLleno(d) {
+      return d.estado == 'lleno'
+        && d.correo == correo()
+        && d.llenadoEn == request.time
+        && d.datos.keys().hasAll(['nombre', 'telefono', 'cedula', 'placa', 'tipo', 'color'])
+        && d.datos.keys().hasOnly(['nombre', 'telefono', 'cedula', 'placa', 'tipo', 'color'])
+        && d.datos.nombre is string && d.datos.nombre.size() > 0 && d.datos.nombre.size() <= 80
+        && d.datos.telefono is string && d.datos.telefono.size() <= 20
+        && d.datos.cedula is string && d.datos.cedula.matches('^[0-9]{0,15}$')
+        && d.datos.placa is string && d.datos.placa.matches('^[A-Z0-9]{4,8}$')
+        && d.datos.tipo in ['auto', 'camioneta']
+        && d.datos.color is string && d.datos.color.size() <= 60
+        && d.pago in ['', 'efectivo', 'transferencia', 'nequi', 'daviplata', 'otro'];
+    }
+    // Aceptar un registro le da acceso a la cuenta que lo llenó, y a ninguna otra.
+    function accesoPorRegistro(cuenta, d) {
+      return d.keys().hasOnly(['clienteId', 'activo', 'registro', 'actualizadoEn', 'actualizadoPor'])
+        && d.activo == true
+        && get(base('registros/' + d.registro)).data.correo == cuenta
+        && get(base('registros/' + d.registro)).data.estado == 'lleno'
+        && getAfter(base('registros/' + d.registro)).data.estado == 'aceptado';
     }
 
     // Pedir el retiro no termina el contrato: eso lo hace un administrador.
@@ -126,10 +151,12 @@ service cloud.firestore {
       }
       match /accesos/{cuenta} {
         allow get: if correoVerificado() && cuenta == correo();
-        allow create: if correoVerificado() && cuenta == correo() && aceptaInvitacion(request.resource.data);
+        allow create: if (correoVerificado() && cuenta == correo() && aceptaInvitacion(request.resource.data))
+          || (esAdmin() && accesoPorRegistro(cuenta, request.resource.data));
         // Una cuenta activa no cambia de cliente. Un administrador solo la desactiva.
         allow update: if (correoVerificado() && cuenta == correo() && aceptaInvitacion(request.resource.data)
                 && (resource.data.activo == false || resource.data.clienteId == request.resource.data.clienteId))
+          || (esAdmin() && resource.data.activo == false && accesoPorRegistro(cuenta, request.resource.data))
           || (esAdmin() && request.resource.data.activo == false
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activo', 'actualizadoEn', 'actualizadoPor']));
       }
@@ -147,6 +174,23 @@ service cloud.firestore {
                 && request.resource.data.estado == 'usada' && request.resource.data.usadaPor == correo()
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'usadaPor'])
                 && getAfter(base('accesos/' + correo())).data.invitacion == codigo);
+      }
+      match /registros/{codigo} {
+        allow get: if correoVerificado() && (resource.data.estado == 'abierto' || resource.data.correo == correo());
+        allow list: if correoVerificado() && resource.data.correo == correo();
+        allow create: if esAdmin()
+          && codigo.matches('^[0-9a-f]{32}$')
+          && request.resource.data.estado == 'abierto'
+          && request.resource.data.correo == null
+          && request.resource.data.puesto is int
+          && request.resource.data.venceEn is number;
+        allow update: if (esAdmin() && resource.data.estado in ['abierto', 'lleno']
+                && request.resource.data.estado in ['aceptado', 'anulado']
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'contratoId', 'actualizadoEn', 'actualizadoPor']))
+          || (correoVerificado() && registroLleno(request.resource.data)
+                && ((resource.data.estado == 'abierto' && request.time.toMillis() < resource.data.venceEn)
+                    || (resource.data.estado == 'lleno' && resource.data.correo == correo()))
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'correo', 'datos', 'pago', 'llenadoEn']));
       }
       match /retiros/{id} {
         allow read: if esSuyo(resource.data.clienteId);

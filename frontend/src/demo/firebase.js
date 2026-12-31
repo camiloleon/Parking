@@ -3,6 +3,7 @@
 // Implementa solo lo que usan repositorio.js, ProveedorDatos.jsx y Login.jsx.
 const ADMIN = { uid: 'demo', email: 'demo@example.com' };
 export const CLIENTE = { uid: 'demo-cliente', email: 'cliente@example.com' };
+const NUEVO = { uid: 'demo-nuevo', email: 'nuevo@example.com' };
 let usuario = ADMIN;
 const auth = {};
 const docs = new Map();
@@ -68,5 +69,12 @@ export function onAuthStateChanged(a, alCambiar) {
   return () => {};
 }
 export const signInWithPopup = async a => a.avisar(usuario);
-export const verComo = quien => { usuario = quien === 'cliente' ? CLIENTE : ADMIN; auth.avisar(usuario); };
+export const verComo = quien => { usuario = { cliente: CLIENTE, nuevo: NUEVO }[quien] || ADMIN; auth.avisar(usuario); };
 export const signOut = async a => a.avisar(null);
+
+// El último enlace de registro, hasta que el cliente nuevo tenga su cuenta.
+export function enlaceAbierto() {
+  if (docs.get(`parqueaderos/san-joseph/accesos/${NUEVO.email}`)?.activo) return '/';
+  const abiertos = enColeccion('parqueaderos/san-joseph/registros').filter(([, d]) => d.estado === 'abierto');
+  return abiertos.length ? `/registro/${abiertos.at(-1)[0].split('/').at(-1)}` : '/';
+}
