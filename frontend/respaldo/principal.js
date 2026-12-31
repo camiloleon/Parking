@@ -1,6 +1,5 @@
 // Programa que corre en Google Apps Script, en la cuenta del administrador.
 // Se compila con `npm run build:respaldo` en ../../respaldo/Codigo.gs.
-import { COLECCIONES } from '../src/datos/colecciones';
 import { NOMBRE, fechaCorta, fechaLocal } from '../src/datos/dominio';
 import { partesExcel } from './excel';
 import { crearCliente } from './firestore';
@@ -15,9 +14,17 @@ const MAXIMO_ADJUNTOS = 15e6;
 const propiedades = () => PropertiesService.getScriptProperties();
 const ajuste = (nombre, defecto) => (propiedades().getProperty(nombre) || '').trim() || defecto;
 
-const correos = () => ajuste('CORREOS', Session.getEffectiveUser().getEmail());
+const lista = texto => texto.split(/[,;\s]+/).filter(Boolean);
+const administrador = () => Session.getEffectiveUser().getEmail();
+// La copia lleva cédulas, teléfonos y las cuentas de los clientes: por defecto
+// solo la recibe quien activó el programa. Los demás reciben el resumen.
+const conCopia = () => lista(ajuste('CORREOS_COPIA', administrador()));
+function soloResumen() {
+  const yaReciben = conCopia().map(c => c.toLowerCase());
+  return lista(ajuste('CORREOS', '')).filter(c => !yaReciben.includes(c.toLowerCase()));
+}
 const cliente = () => crearCliente(ajuste('PROYECTO', 'parksanjoseph'), ajuste('SERVIDOR'));
-const contar = datos => COLECCIONES.reduce((s, n) => s + (datos[n] || []).length, 0);
+const contar = datos => Object.values(datos).reduce((s, registros) => s + registros.length, 0);
 
 function carpeta() {
   const guardada = propiedades().getProperty('CARPETA');
@@ -61,22 +68,21 @@ export function enviarResumenSemanal() {
       avisos.push('La copia completa pesa mucho para enviarla por correo. Está en Google Drive.');
     }
     const r = calcularResumen(datos, hoy);
-    MailApp.sendEmail({
-      to: correos(),
+    const mensaje = {
       name: NOMBRE,
       subject: `Resumen del parqueadero, ${fechaCorta(r.desde, hoy)} al ${fechaCorta(r.hasta, hoy)}`,
       body: 'Abre este correo en un programa que muestre HTML.',
-      htmlBody: correoHtml(r, { avisos, enlaceCarpeta: copia.enlace }),
-      attachments: adjuntos,
-    });
+    };
+    MailApp.sendEmail({ ...mensaje, to: conCopia().join(','), htmlBody: correoHtml(r, { avisos, enlaceCarpeta: copia.enlace }), attachments: adjuntos });
+    if (soloResumen().length) MailApp.sendEmail({ ...mensaje, to: soloResumen().join(','), htmlBody: correoHtml(r, { avisos }) });
     propiedades().setProperty('REGISTROS', String(total));
   } catch (e) {
     // Que falle en silencio sería peor que no tener copia.
     MailApp.sendEmail({
-      to: correos(),
+      to: conCopia().join(','),
       name: NOMBRE,
-      subject: 'No se pudo hacer la copia semanal del parqueadero',
-      body: `Esta semana no se completó la copia de seguridad. Las copias anteriores siguen en Google Drive.\n\nDetalle: ${e.message}`,
+      subject: 'Falló el resumen semanal del parqueadero',
+      body: `Esta semana no se completó la copia de seguridad o el envío del resumen. Las copias anteriores siguen en Google Drive.\n\nDetalle: ${e.message}`,
     });
     throw e;
   }
@@ -89,7 +95,7 @@ export function activar() {
     if (t.getHandlerFunction() === 'enviarResumenSemanal') ScriptApp.deleteTrigger(t);
   }
   ScriptApp.newTrigger('enviarResumenSemanal').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
-  console.log(`Listo. El resumen llegará cada lunes entre las 7 y las 8 a. m. a: ${correos()}`);
+  console.log(`Listo. Cada lunes entre las 7 y las 8 a. m. llegará el resumen con la copia a ${conCopia().join(', ')}${soloResumen().length ? `, y solo el resumen a ${soloResumen().join(', ')}` : ''}.`);
 }
 
 // Texto igual para registros iguales, sin importar el orden de los campos.
@@ -117,15 +123,14 @@ function leerArchivo(id) {
 // o la más reciente. Solo escribe en una base vacía, para no pisar datos.
 export function restaurarCopia() {
   const id = ajuste('COPIA') || ultimaCopia();
-  const copia = leerArchivo(id);
-  if (copia.version !== 1 || !Array.isArray(copia.contratos) || !Array.isArray(copia.pagos)) throw new Error('El archivo no es una copia del parqueadero.');
-  // Una copia vieja no trae las colecciones que la app agregó después.
-  for (const n of COLECCIONES) copia[n] ??= [];
+  const { fecha, version, ...copia } = leerArchivo(id);
+  if (version !== 1 || !Array.isArray(copia.contratos) || !Array.isArray(copia.pagos)) throw new Error('El archivo no es una copia del parqueadero.');
   if (!contar(copia)) throw new Error('Esa copia está vacía. Elige otra en la propiedad COPIA.');
   const base = cliente();
   const actual = base.leerTodo({ enUnInstante: false });
-  for (const n of COLECCIONES) {
-    const enCopia = new Map(copia[n].map(x => [x.id, canonico(x)]));
+  for (const n of Object.keys(actual)) {
+    // Una copia vieja no trae las colecciones que la app agregó después.
+    const enCopia = new Map((copia[n] || []).map(x => [x.id, canonico(x)]));
     // Lo que ya está igual es de una restauración que se interrumpió: se puede continuar.
     if (actual[n].some(x => enCopia.get(x.id) !== canonico(x))) {
       throw new Error('La base de datos ya tiene información distinta a la copia. No se cambió nada.');
@@ -134,5 +139,5 @@ export function restaurarCopia() {
   base.escribirTodo(copia);
   const total = contar(base.leerTodo({ enUnInstante: false }));
   if (total !== contar(copia)) throw new Error(`La restauración quedó incompleta: ${total} de ${contar(copia)} registros. Ejecútala otra vez.`);
-  console.log(`Listo. Se restauraron ${total} registros de la copia del ${copia.fecha}.`);
+  console.log(`Listo. Se restauraron ${total} registros de la copia del ${fecha}.`);
 }

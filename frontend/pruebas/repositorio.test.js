@@ -103,8 +103,8 @@ describe('operaciones', () => {
   it('editar: el precio nuevo no toca lo pagado y la fecha queda fija', async () => {
     const id = await repo.ocuparPuesto(1, form());
     await pagar(id, [1]);
-    await expect(repo.editarContrato(id, form({ fechaInicio: '2026-02-01' }), HOY)).rejects.toThrow('ya tiene pagos');
-    await repo.editarContrato(id, form({ precio: 90000, placa: 'NEW111' }), HOY);
+    await expect(repo.editarContrato(id, form({ fechaInicio: '2026-02-01' }), form(), HOY)).rejects.toThrow('ya tiene pagos');
+    await repo.editarContrato(id, form({ precio: 90000, placa: 'NEW111' }), form(), HOY);
     expect((await leer('contratos', id)).precios).toEqual([
       { desde: '2026-01-10', valor: 70000 }, { desde: HOY, valor: 90000 }]);
     expect((await leer('vehiculos', 'ABC123')).contratoId).toBeNull();
@@ -112,7 +112,7 @@ describe('operaciones', () => {
   });
 
   it('los gastos se anulan, no se borran', async () => {
-    await repo.registrarGasto({ fecha: HOY, categoria: 'otro', descripcion: 'Bombillo', monto: '12000' });
+    await repo.registrarGasto({ fecha: HOY, categoria: 'otro', descripcion: 'Bombillo', monto: '12000' }, 'g', HOY);
     const [g] = await listar('gastos');
     await repo.anularGasto(g.id, 'repetido');
     expect(await listar('gastos')).toMatchObject([{ anulado: true, monto: 12000 }]);
@@ -138,7 +138,7 @@ describe('entrega, cámara y deuda', () => {
     await repo.marcarCamara(b, k, true);
     await repo.marcarCamara(b, k, true);
     expect((await leer('contratos', b)).camaras).toEqual([k]);
-    await repo.editarContrato(a, form({ nombre: 'Ana R' }), HOY);
+    await repo.editarContrato(a, form({ nombre: 'Ana R' }), form(), HOY);
     expect((await leer('contratos', a)).camaras).toEqual([k]);
     await repo.terminarContrato(a, HOY);
     await repo.marcarCamara(a, k, false);
@@ -162,12 +162,128 @@ describe('entrega, cámara y deuda', () => {
     const [d] = await listar('deudas');
     await repo.guardarDeuda(d.id, { ...deuda, cuotas: 12 });
     expect(await listar('deudas')).toMatchObject([{ cuota: 1000, cuotas: 12, pagadasAntes: 2 }]);
-    await repo.registrarAbono(d.id, { monto: '1000', fecha: HOY, metodo: 'nequi' }, HOY);
+    await repo.registrarAbono(d.id, { monto: '1000', fecha: HOY, metodo: 'nequi' }, 'a', HOY);
     const [a] = await listar('abonos');
     await assertFails(updateDoc(doc(db, `${RAIZ}/abonos/${a.id}`), { monto: 1 }));
     await assertFails(deleteDoc(doc(db, `${RAIZ}/deudas/${d.id}`)));
     await repo.anularAbono(a.id, 'repetido');
     expect(await listar('abonos')).toMatchObject([{ anulado: true, monto: 1000 }]);
+  });
+});
+
+// El celular pierde la señal después de enviar: la base guardó, pero la app no se entera.
+describe('nada se duplica ni se pisa', () => {
+  const gasto = { fecha: HOY, categoria: 'otro', descripcion: 'Bombillo', monto: '12000' };
+
+  it('repetir el mismo gasto o abono no lo guarda dos veces', async () => {
+    await repo.registrarGasto(gasto, 'g1', HOY);
+    await repo.registrarGasto(gasto, 'g1', HOY);
+    expect(await listar('gastos')).toHaveLength(1);
+    await expect(repo.registrarGasto({ ...gasto, monto: '15000' }, 'g1', HOY)).rejects.toThrow('ya quedó guardado');
+
+    await repo.guardarDeuda('d1', { nombre: 'Prueba', cuota: 1000, cuotas: 10, primeraFecha: '2026-01-01', pagadasAntes: 0 });
+    const abono = { monto: 1000, fecha: HOY, metodo: 'nequi' };
+    await repo.registrarAbono('d1', abono, 'a1', HOY);
+    await repo.registrarAbono('d1', abono, 'a1', HOY);
+    expect(await listar('abonos')).toHaveLength(1);
+    await expect(repo.registrarAbono('d1', { ...abono, monto: 5 }, 'a1', HOY)).rejects.toThrow('ya quedó guardado');
+  });
+
+  it('dos gastos iguales pero distintos sí se guardan los dos', async () => {
+    await repo.registrarGasto(gasto, 'g1', HOY);
+    await repo.registrarGasto(gasto, 'g2', HOY);
+    expect(await listar('gastos')).toHaveLength(2);
+  });
+
+  it('una edición con datos viejos no pisa el cambio de otra persona', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    const visto = form();
+    await repo.editarContrato(id, form({ telefono: '311' }), visto, HOY);
+    await expect(repo.editarContrato(id, form({ color: 'Azul' }), visto, HOY)).rejects.toThrow('Otra persona');
+    const { clienteId } = await leer('contratos', id);
+    expect((await leer('clientes', clienteId)).telefono).toBe('311');
+    await repo.editarContrato(id, form({ telefono: '311', color: 'Azul' }), form({ telefono: '311' }), HOY);
+    expect((await leer('vehiculos', 'ABC123')).color).toBe('Azul');
+  });
+
+  it('un pago o una cámara de por medio no impide editar', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await pagar(id, [1]);
+    await repo.editarContrato(id, form({ telefono: '311' }), form(), HOY);
+  });
+
+  it('tampoco se pisan deudas ni cámaras', async () => {
+    const d = { nombre: 'Prueba', cuota: 1000, cuotas: 10, primeraFecha: '2026-01-01', pagadasAntes: 0 };
+    await repo.guardarDeuda('d1', d);
+    await repo.guardarDeuda('d1', { ...d, cuotas: 12 }, d);
+    await expect(repo.guardarDeuda('d1', { ...d, pagadasAntes: 3 }, d)).rejects.toThrow('Otra persona');
+    const c = { nombre: 'Entrada', puestos: [1], qr: '', video: '' };
+    const k = await repo.guardarCamara(null, c);
+    await repo.guardarCamara(k, { ...c, puestos: [1, 2] }, c);
+    await expect(repo.guardarCamara(k, { ...c, nombre: 'Fondo' }, c)).rejects.toThrow('Otra persona');
+  });
+});
+
+describe('salidas, precios y fechas', () => {
+  it('no acepta una salida futura', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await expect(repo.terminarContrato(id, '2027-03-05', {}, HOY)).rejects.toThrow('futura');
+    expect((await leer('puestos', 1)).contratoId).toBe(id);
+  });
+
+  it('deshacer la salida devuelve el contrato con sus pagos', async () => {
+    const id = await repo.ocuparPuesto(1, form({ llaves: 1 }));
+    await pagar(id, [1]);
+    await expect(repo.deshacerSalida(id)).rejects.toThrow('todavía ocupa');
+    await repo.terminarContrato(id, HOY, { llaves: 1 }, HOY);
+    await repo.deshacerSalida(id);
+    const c = await leer('contratos', id);
+    expect(c).toMatchObject({ estado: 'activo', fechaFin: null, devolucion: null });
+    expect(Object.keys(c.cuotasPagadas)).toEqual(['1']);
+    expect((await leer('puestos', 1)).contratoId).toBe(id);
+    expect((await leer('vehiculos', 'ABC123')).contratoId).toBe(id);
+  });
+
+  it('no se deshace si el puesto o el carro ya están ocupados', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await repo.terminarContrato(id, HOY, {}, HOY);
+    const b = await repo.ocuparPuesto(1, form({ cedula: '9', placa: 'XYZ999' }));
+    await expect(repo.deshacerSalida(id)).rejects.toThrow('otro cliente');
+    await repo.terminarContrato(b, HOY, {}, HOY);
+    await repo.ocuparPuesto(2, form());
+    await expect(repo.deshacerSalida(id)).rejects.toThrow('otro puesto');
+  });
+
+  it('las reglas no dejan reactivar un contrato sin su puesto, ni cambiarle otras cosas', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await repo.terminarContrato(id, HOY, {}, HOY);
+    const r = doc(db, `${RAIZ}/contratos/${id}`);
+    await assertFails(updateDoc(r, { estado: 'activo', fechaFin: null }));
+    await assertFails(updateDoc(r, { fechaFin: '2026-02-01' }));
+  });
+
+  it('subir el precio sin pagos no cambia lo que ya se debía', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await repo.editarContrato(id, form({ precio: 90000 }), form(), HOY);
+    expect((await leer('contratos', id)).precios).toEqual([{ desde: '2026-01-10', valor: 70000 }, { desde: HOY, valor: 90000 }]);
+    await repo.editarContrato(id, form({ precio: 80000, precioDesde: 'inicio' }), form({ precio: 90000 }), HOY);
+    expect((await leer('contratos', id)).precios).toEqual([{ desde: '2026-01-10', valor: 80000 }]);
+  });
+
+  it('rechaza gastos, pagos e inicios con el año equivocado', async () => {
+    const gasto = { categoria: 'otro', descripcion: 'x', monto: 1 };
+    await expect(repo.registrarGasto({ ...gasto, fecha: '2027-03-15' }, 'a', HOY)).rejects.toThrow('futura');
+    await expect(repo.registrarGasto({ ...gasto, fecha: '2025-03-15' }, 'a', HOY)).rejects.toThrow('más de un año');
+    await expect(repo.ocuparPuesto(1, form({ fechaInicio: '0026-01-10' }))).rejects.toThrow('Revisa el año');
+    const id = await repo.ocuparPuesto(1, form());
+    await expect(repo.registrarPagos(id, [1], { fecha: '2006-03-05', metodo: 'nequi' }, HOY)).rejects.toThrow('más de un año');
+  });
+
+  it('los datos para pagar se guardan sin pisar los de otra persona', async () => {
+    await repo.guardarAjuste('cobro', 'Nequi 300', '');
+    expect(await leer('ajustes', 'cobro')).toMatchObject({ texto: 'Nequi 300' });
+    await expect(repo.guardarAjuste('cobro', 'Otra', '')).rejects.toThrow('Otra persona');
+    await assertFails(setDoc(doc(db, `${RAIZ}/ajustes/otro`), { texto: 'x' }));
   });
 });
 
@@ -208,5 +324,66 @@ describe('reglas de seguridad', () => {
   it('los datos de la versión anterior quedan de solo lectura', async () => {
     await assertSucceeds(getDocs(collection(db, 'puestos')));
     await assertFails(setDoc(doc(db, 'puestos/1'), { nombre: 'x' }));
+  });
+});
+
+describe('cambio general de precios', () => {
+  const tarifa = { auto: { mes: 80000, dia: 11000 }, camioneta: { mes: 95000, dia: 13000 } };
+  const visto = async () => ({
+    cambios: (await leer('ajustes', 'tarifas'))?.cambios || [],
+    precios: Object.fromEntries((await listar('contratos')).filter(c => c.estado === 'activo').map(c => [c.id, c.precios])),
+  });
+  const base = { desde: '2026-01-10', valor: 70000 };
+  const abril = { desde: '2026-04-01', valor: 80000 };
+
+  it('con los 20 puestos llenos cambia a todos de una vez, y repetirlo no duplica', async () => {
+    const ids = [];
+    for (let n = 1; n <= 20; n++) ids.push(await repo.ocuparPuesto(n, form({ cedula: '', placa: `AAA${100 + n}` }), HOY));
+    const antes = await visto();
+    const cambio = { desde: abril.desde, tarifa, valores: Object.fromEntries(ids.slice(1).map(id => [id, 80000])) };
+    await repo.cambiarPrecios(cambio, antes, HOY);
+    await repo.cambiarPrecios(cambio, antes, HOY);
+    expect((await leer('contratos', ids[0])).precios).toEqual([base]);
+    for (const id of ids.slice(1)) expect((await leer('contratos', id)).precios).toEqual([base, abril]);
+    expect((await leer('ajustes', 'tarifas')).cambios).toEqual([{ ...tarifa, desde: abril.desde }]);
+  }, 30000);
+
+  it('corregir reemplaza lo programado y cancelar lo quita', async () => {
+    const id = await repo.ocuparPuesto(1, form(), HOY);
+    await repo.cambiarPrecios({ desde: abril.desde, tarifa, valores: { [id]: 80000 } }, await visto(), HOY);
+    await repo.cambiarPrecios({ desde: '2026-05-01', tarifa, valores: { [id]: 85000 } }, await visto(), HOY);
+    expect((await leer('contratos', id)).precios).toEqual([base, { desde: '2026-05-01', valor: 85000 }]);
+    const nuevo = await repo.ocuparPuesto(2, form({ cedula: '9', placa: 'XYZ999' }), HOY);
+    expect((await leer('contratos', nuevo)).precios).toEqual([base, { desde: '2026-05-01', valor: 80000 }]);
+    await repo.cancelarCambioDePrecios(await visto(), HOY);
+    for (const c of await listar('contratos')) expect(c.precios).toEqual([base]);
+    expect((await leer('ajustes', 'tarifas')).cambios).toEqual([]);
+  });
+
+  it('no guarda sobre lo que otra persona cambió, ni fechas o precios imposibles', async () => {
+    const id = await repo.ocuparPuesto(1, form(), HOY);
+    const antes = await visto();
+    const cambio = { desde: abril.desde, tarifa, valores: { [id]: 80000 } };
+    await repo.ocuparPuesto(2, form({ cedula: '9', placa: 'XYZ999' }), HOY);
+    await expect(repo.cambiarPrecios(cambio, antes, HOY)).rejects.toThrow('mientras tanto');
+    const v = await visto();
+    await expect(repo.cambiarPrecios({ ...cambio, desde: '2026-02-28' }, v, HOY)).rejects.toThrow('anterior');
+    await expect(repo.cambiarPrecios({ ...cambio, desde: '2028-01-01' }, v, HOY)).rejects.toThrow('año');
+    await expect(repo.cambiarPrecios({ ...cambio, valores: { [id]: 0 } }, v, HOY)).rejects.toThrow('mayores que cero');
+    expect((await leer('contratos', id)).precios).toEqual([base]);
+  });
+
+  it('un cambio con fecha de este mes sube la cuota sin pagar que empezó después', async () => {
+    const id = await repo.ocuparPuesto(1, form(), HOY);
+    await pagar(id, [1, 2]);
+    await repo.cambiarPrecios({ desde: '2026-03-01', tarifa, valores: { [id]: 80000 } }, await visto(), HOY);
+    await pagar(id, [3]);
+    expect((await listar('pagos')).map(p => p.monto).sort()).toEqual([70000, 70000, 80000]);
+  });
+
+  it('solo un administrador cambia las tarifas', async () => {
+    const otro = env.authenticatedContext('x', { email: 'x@example.com', email_verified: true }).firestore();
+    await assertFails(setDoc(doc(otro, `${RAIZ}/ajustes/tarifas`), { cambios: [] }));
+    await assertFails(setDoc(doc(db, `${RAIZ}/ajustes/otra`), { cambios: [] }));
   });
 });

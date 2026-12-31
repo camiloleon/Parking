@@ -18,7 +18,7 @@ let env, repo;
 
 // Lo mínimo de Apps Script que usa el programa. Es síncrono, como el real.
 function abrirPrograma(extra = {}) {
-  const props = new Map(Object.entries({ PROYECTO, SERVIDOR, CORREOS: 'a@ejemplo.com,b@ejemplo.com', ...extra }));
+  const props = new Map(Object.entries({ PROYECTO, SERVIDOR, CORREOS: 'Admin@ejemplo.com, a@ejemplo.com,b@ejemplo.com', ...extra }));
   const drive = new Map();
   const mensajes = [];
   let disparadores = [];
@@ -68,8 +68,19 @@ async function llenar() {
   const luis = await repo.ocuparPuesto(2, { ...base, nombre: 'Luis', cedula: '2', placa: 'BBB222' });
   await repo.registrarPagos(ana, cuotasDe({ ...base, precios: [{ desde: fechaInicio, valor: 70000 }] }, hoy).slice(0, 2).map(c => c.n), { fecha: sumarDias(hoy, -1), metodo: 'nequi' });
   await repo.terminarContrato(luis, sumarDias(hoy, -2), { llaves: 0 });
-  await repo.registrarGasto({ fecha: sumarDias(hoy, -1), categoria: 'otro', descripcion: 'Escoba', monto: 12500.5 });
-  await repo.guardarDeuda(null, { nombre: 'el banco', cuota: 1000, cuotas: 3, primeraFecha: hoy });
+  await repo.registrarGasto({ fecha: sumarDias(hoy, -1), categoria: 'otro', descripcion: 'Escoba', monto: 12500.5 }, 'g1');
+  const deuda = 'd1';
+  await repo.guardarDeuda(deuda, { nombre: 'el banco', cuota: 1000, cuotas: 3, primeraFecha: hoy });
+  await repo.registrarAbono(deuda, { monto: 1000, fecha: sumarDias(hoy, -1), metodo: 'nequi' }, 'a1');
+  await repo.guardarAjuste('cobro', 'Nequi', '');
+  await repo.abrirRegistro(5, { auto: 70000, camioneta: 80000, fechaInicio: hoy });
+  await env.withSecurityRulesDisabled(async c => {
+    const poner = (ruta, d) => setDoc(doc(c.firestore(), `${RAIZ}/${ruta}`), d);
+    await poner('accesos/ana@example.com', { clienteId: 'x', activo: true });
+    await poner('invitaciones/i1', { clienteId: 'x', estado: 'usada', venceEn: 1 });
+    await poner(`retiros/${ana}`, { clienteId: 'x', estado: 'pedido', fecha: hoy });
+    await poner('futuras/f1', { nota: 'una colección que este programa no conoce' });
+  });
   await repo.guardarCamara(null, { nombre: 'Entrada', puestos: [1, 2], qr: `data:image/png;base64,${'A'.repeat(700000)}` });
 }
 
@@ -91,14 +102,18 @@ describe('copia semanal', () => {
     p.ejecutar('activar');
     p.ejecutar('activar');
     expect(p.disparadores()).toHaveLength(1);
-    const [correo] = p.mensajes;
-    expect(correo).toMatchObject({ to: 'a@ejemplo.com,b@ejemplo.com' });
+    const [correo, resumen] = p.mensajes;
+    expect(correo.to).toBe('admin@ejemplo.com');
+    expect(resumen.to).toBe('a@ejemplo.com,b@ejemplo.com');
+    expect(resumen.attachments).toBeUndefined();
+    expect(resumen.htmlBody).not.toContain('https://drive');
     expect(correo.htmlBody).toContain('Ana Ñúñez');
     expect(correo.htmlBody).toContain('$140.000');
     expect(correo.attachments.map(a => a.getName().split('.').pop())).toEqual(['xlsx', 'json']);
 
     const antes = copiaDe(p);
     expect(antes.contratos).toHaveLength(2);
+    for (const n of [...COLECCIONES, 'futuras']) expect(antes[n], n).not.toHaveLength(0);
     expect(antes.pagos[0].creadoEn.seconds).toBeGreaterThan(1e9);
     await env.clearFirestore();
     p.ejecutar('restaurarCopia');
@@ -113,7 +128,7 @@ describe('copia semanal', () => {
     await esperar(5500);
     const p = abrirPrograma();
     p.ejecutar('enviarResumenSemanal');
-    await repo.registrarGasto({ fecha: fechaLocal(), categoria: 'otro', descripcion: 'Nuevo', monto: 1 });
+    await repo.registrarGasto({ fecha: fechaLocal(), categoria: 'otro', descripcion: 'Nuevo', monto: 1 }, 'g2');
     expect(() => p.ejecutar('restaurarCopia')).toThrow('No se cambió nada');
   }, 30000);
 
@@ -140,6 +155,6 @@ describe('copia semanal', () => {
 
     const roto = abrirPrograma({ SERVIDOR: 'http://127.0.0.1:8080/no-existe' });
     expect(() => roto.ejecutar('enviarResumenSemanal')).toThrow('Firestore respondió');
-    expect(roto.mensajes[0].subject).toContain('No se pudo');
+    expect(roto.mensajes[0].subject).toContain('Falló el resumen');
   }, 30000);
 });

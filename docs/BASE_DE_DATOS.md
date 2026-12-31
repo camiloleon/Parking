@@ -33,6 +33,11 @@ Todo está bajo `parqueaderos/san-joseph/`:
 | `gastos` | Fecha, categoría, valor y anulación |
 | `deudas` | A quién, valor de la cuota, número de cuotas, primera fecha y cuotas pagadas antes de usar la app |
 | `abonos` | Pagos de esas deudas, con fecha, medio de pago y anulación |
+| `ajustes` | `cobro`: la cuenta o llave que se agrega a los recordatorios de WhatsApp. `contacto`: el celular al que un cliente avisa su retiro |
+| `accesos` (ID = correo) | Qué cliente ve cada cuenta de Google, y si sigue activa |
+| `invitaciones` (ID = código secreto) | Cliente, vencimiento y si ya se usó o se anuló |
+| `registros` (ID = código secreto) | Puesto, precios y vencimiento de un enlace de registro; los datos que escribió el cliente y si avisó el pago |
+| `retiros` (ID = contrato) | Día en que el cliente pidió irse, y si lo canceló |
 
 Reglas que mantienen los datos coherentes:
 
@@ -40,6 +45,10 @@ Reglas que mantienen los datos coherentes:
 - Un puesto tiene un solo contrato activo, y un vehículo también.
 - Una cuota se cobra una sola vez, aunque dos dispositivos lo intenten al tiempo.
 - Nada se borra. Los contratos terminan; los pagos, los gastos y los abonos se anulan con un motivo. `firestore.rules` lo exige.
+- Una salida no puede tener fecha futura. Si se registró por error, se deshace mientras el puesto y el carro sigan libres.
+- `ajustes/tarifas` guarda los cambios generales de precio, cada uno con su fecha de vigencia. Al guardarlo se agrega el precio a cada contrato activo; las cuotas que empezaron antes conservan su valor.
+- Al editar un solo contrato, un precio nuevo rige desde el día en que se cambia. Lo que ya se debía conserva su valor, salvo que se pida corregirlo.
+- Los gastos y los pagos llevan fecha de hoy o del último año.
 - Las cuotas, la mora y los totales se calculan a partir de contratos y pagos. No se guardan aparte.
 - Una cuota vence al terminar el período que cubre, igual que en la versión anterior.
 
@@ -48,6 +57,21 @@ Las colecciones de la versión anterior (`puestos`, `gastos`, `novedades` y `con
 ## Copia semanal
 
 Cada lunes llega por correo un resumen con la copia de seguridad. Ver [RESPALDO_SEMANAL.md](RESPALDO_SEMANAL.md).
+
+## Acceso de los clientes
+
+1. En la ficha del puesto, un administrador pulsa **Invitar al cliente** y envía el enlace por WhatsApp. Sirve una vez y vence en 7 días.
+2. El cliente lo abre, entra con Google y queda unido a su registro. Ve su puesto, sus cuotas, sus pagos y cómo pagar.
+3. Si se va, pide el retiro con la fecha. El pedido aparece en **Por resolver** a todos los administradores.
+4. Un administrador registra la salida al recibir la llave. Solo eso termina el contrato. También puede registrarla sin que el cliente la pida.
+
+Al recibir un carro hay dos opciones: registrarlo el administrador o enviar un enlace para que se registre el cliente. Con el enlace, el cliente ve el valor según su vehículo, escribe sus datos y avisa que pagó. Eso no crea ningún contrato ni pago. Aparece en **Por resolver**, y un administrador revisa los datos, confirma si llegó la plata y acepta. Al aceptar se crean juntos el contrato, el pago y el acceso de esa cuenta.
+
+La cédula la escribe el cliente. Si ya es de otra persona, la app exige confirmar que es la misma antes de unir las cuentas.
+
+Una cuenta de Google se une a un solo cliente. Quien tiene dos carros los ve juntos si ambos se recibieron con la misma cédula. Las reglas solo entregan al cliente sus propios registros. No ve pagos anulados, puestos, cámaras, gastos ni deudas. Sí podría leer la nota de su salida, porque está en su contrato.
+
+El acceso sigue después de la salida, para que consulte lo que quedó debiendo. Se cierra con **Quitar acceso**, en la ficha del puesto o en la del cliente que ya salió.
 
 ## Desarrollo
 

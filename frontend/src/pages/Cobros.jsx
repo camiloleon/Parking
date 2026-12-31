@@ -1,14 +1,19 @@
 import { useState } from 'react';
+import { Check } from 'lucide-react';
+import Encabezado, { Dato } from '../components/Encabezado';
 import FormularioCobro from '../components/FormularioCobro';
 import HojaAnular from '../components/HojaAnular';
-import { Hoja, Lista, Placa, Vacio } from '../components/ui';
+import { Etiqueta, Hoja, Icono, Lista, Placa, Tarjeta, Vacio } from '../components/ui';
 import { useDatos } from '../datos/contexto';
 import { cuotasDe, fechaCorta, fechaLocal, formatoPesos, nombreMes, resumenFinanciero, saldoDe } from '../datos/dominio';
+
+const PAGOS_VISIBLES = 12;
 
 export default function Cobros() {
   const { datos, repo } = useDatos();
   const [cobro, setCobro] = useState(null);
   const [anular, setAnular] = useState(null);
+  const [cuantos, setCuantos] = useState(PAGOS_VISIBLES);
   const clientes = new Map(datos.clientes.map(c => [c.id, c]));
   const nombre = x => clientes.get(x.clienteId)?.nombre || 'Sin nombre';
   const r = resumenFinanciero(datos);
@@ -24,73 +29,86 @@ export default function Cobros() {
   const fila = ({ contrato: c, saldo }) => {
     const vencido = saldo.vencidas.length > 0;
     return (
-      <li key={c.id} className="flex items-center gap-3 px-4 py-3">
+      <li key={c.id} className="flex max-[359px]:flex-wrap items-center gap-3 px-5 py-3.5">
         <div className="flex-1 min-w-0">
-          <p className="font-semibold leading-tight">{nombre(c)} <Placa placa={c.vehiculoId} className="text-xs align-middle ml-1" /></p>
-          <p className="text-sm text-suave">
-            {c.estado === 'activo' ? `Puesto ${c.puesto}` : 'Ya salió'}, {vencido ? 'venció' : 'vence'} el {fechaCorta(primeraFecha({ saldo }))}
-          </p>
-          <p className={`font-extrabold ${vencido ? 'text-alerta' : ''}`}>{formatoPesos(vencido ? saldo.totalVencido : saldo.total)}</p>
+          <p className="font-semibold leading-snug">{nombre(c)}</p>
+          <p className="text-sm text-suave mt-0.5"><Placa placa={c.vehiculoId} className="text-xs mr-1.5" />{c.estado === 'activo' ? `Puesto ${c.puesto}` : 'Ya salió'}</p>
         </div>
-        <button onClick={() => setCobro(c)} aria-label={`Cobrar a ${nombre(c)}`} className={`boton shrink-0 ${vencido ? 'boton-principal' : 'boton-secundario'}`}>Cobrar</button>
+        <div className="text-right">
+          <p className={`cifra text-lg ${vencido ? 'text-alerta' : ''}`}>{formatoPesos(vencido ? saldo.totalVencido : saldo.total)}</p>
+          <p className="text-sm text-suave"><span className="max-sm:sr-only">{vencido ? 'Venció' : 'Vence'} el </span>{fechaCorta(primeraFecha({ saldo }))}</p>
+        </div>
+        <button onClick={() => setCobro(c)} aria-label={`Cobrar a ${nombre(c)}`} className={`boton boton-chico shrink-0 max-[359px]:w-full ${vencido ? 'boton-principal' : 'boton-secundario'}`}>Cobrar</button>
       </li>
     );
   };
 
-  return (
-    <div className="flex flex-col gap-7">
-      <header>
-        <h1 className="text-2xl font-extrabold">Cobros</h1>
-        <p className="text-lg">
-          {nombreMes(fechaLocal().slice(0, 7)).split(' ')[0]}: recibiste <strong>{formatoPesos(r.cobradoMes)}</strong>.{' '}
-          {r.porCobrar > 0 ? <>Falta cobrar <strong>{formatoPesos(r.porCobrar)}</strong>{r.vencido > 0 && <>; de eso, <strong className="text-alerta">{formatoPesos(r.vencido)}</strong> ya venció</>}.</> : 'No falta nada por cobrar.'}
-        </p>
-      </header>
+  const tramos = [['Recibido', r.cobradoMes, 'bg-white'], ['Por vencer', r.porCobrar - r.vencido, 'bg-white/35'], ['Vencido', r.vencido, 'bg-placa']];
+  const visibles = pagos.slice(0, cuantos);
+  const meses = [...new Set(visibles.map(p => p.fecha.slice(0, 7)))].map(mes => [mes, visibles.filter(p => p.fecha.startsWith(mes))]);
 
-      <div className="grid gap-7 lg:grid-cols-2 items-start">
-        <div className="flex flex-col gap-7">
-          <section>
-            <h2 className="text-lg font-extrabold mb-2">Vencidos</h2>
-            {vencidos.length ? <Lista>{vencidos.map(fila)}</Lista> : <p className="bg-bien-claro text-bien font-semibold rounded-xl p-4">Nadie tiene pagos vencidos.</p>}
-          </section>
-          {proximos.length > 0 && <section><h2 className="text-lg font-extrabold mb-2">Por vencer</h2><Lista>{proximos.map(fila)}</Lista></section>}
+  return (
+    <>
+      <Encabezado titulo="Cobros" detalle={nombreMes(fechaLocal().slice(0, 7))}>
+        <div className="flex flex-col gap-4 max-w-3xl">
+          <div className="flex gap-1 h-3" aria-hidden>
+            {tramos.map(([t, monto, color]) => monto > 0 && <span key={t} className={`rounded-full min-w-3 ${color}`} style={{ flexGrow: monto, flexBasis: 0 }} />)}
+          </div>
+          <dl className="grid grid-cols-3 gap-3">
+            {tramos.map(([t, monto, color]) => (
+              <Dato key={t} titulo={<span className="flex items-center gap-2"><span aria-hidden className={`size-2.5 rounded-full shrink-0 ${color}`} />{t}</span>}>{formatoPesos(monto)}</Dato>
+            ))}
+          </dl>
+        </div>
+      </Encabezado>
+
+      <div className="contenido -mt-10 grid gap-5 lg:grid-cols-2 items-start">
+        <div className="flex flex-col gap-5">
+          <Tarjeta titulo="Vencidos">
+            {vencidos.length ? <Lista>{vencidos.map(fila)}</Lista>
+              : <p className="flex items-center gap-3 px-5 pt-1 pb-5"><Icono tono="bien"><Check size={22} /></Icono>Nadie tiene pagos vencidos.</p>}
+          </Tarjeta>
+          {proximos.length > 0 && <Tarjeta titulo="Por vencer"><Lista>{proximos.map(fila)}</Lista></Tarjeta>}
           {alDia.length > 0 && (
-            <section>
-              <h2 className="text-lg font-extrabold mb-2">Al día</h2>
+            <Tarjeta titulo="Al día">
               <Lista>
                 {alDia.map(({ contrato: c }) => (
-                  <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                    <span className="font-semibold">{nombre(c)} <Placa placa={c.vehiculoId} className="text-xs align-middle ml-1" /></span>
-                    <span className="text-sm text-suave text-right">{cuotasDe(c).length ? `Hasta el ${fechaCorta(cuotasDe(c).at(-1).vence)}` : `Empieza el ${fechaCorta(c.fechaInicio)}`}</span>
+                  <li key={c.id} className="flex max-[359px]:flex-wrap items-center gap-3 px-5 py-3">
+                    <Placa placa={c.vehiculoId} className="text-xs w-[4.4rem] text-center shrink-0" />
+                    <span className="flex-1 min-w-0 font-semibold">{nombre(c)}</span>
+                    <Etiqueta tono="bien">{cuotasDe(c).length ? `Hasta el ${fechaCorta(cuotasDe(c).at(-1).vence)}` : `Empieza el ${fechaCorta(c.fechaInicio)}`}</Etiqueta>
+                  </li>
+                ))}
+              </Lista>
+            </Tarjeta>
+          )}
+        </div>
+
+        <Tarjeta titulo="Pagos recibidos">
+          {!pagos.length && <Vacio>Todavía no hay pagos. Al cobrar una cuota, aparece aquí.</Vacio>}
+          {meses.map(([mes, lista]) => (
+            <section key={mes}>
+              <h3 className="font-sans text-sm font-semibold text-suave bg-piso px-5 py-2">{nombreMes(mes)}</h3>
+              <Lista>
+                {lista.map(p => (
+                  <li key={p.id} className="flex items-center gap-3 pl-5 py-1.5">
+                    <div className="flex-1 min-w-0 py-1">
+                      <p className="font-semibold leading-snug">{nombre(p)}</p>
+                      <p className="text-sm text-suave">{p.etiqueta}, {p.metodo}, {fechaCorta(p.fecha)}</p>
+                      {p.anulado && <p className="text-sm text-alerta">Anulado: {p.motivoAnulacion}</p>}
+                    </div>
+                    <span className={p.anulado ? 'line-through text-suave pr-5' : 'cifra'}>{formatoPesos(p.monto)}</span>
+                    {!p.anulado && (
+                      <button className="min-h-11 pl-1 pr-5 text-sm text-suave underline hover:text-alerta"
+                        onClick={() => setAnular({ detalle: `${nombre(p)}, ${p.etiqueta}, ${formatoPesos(p.monto)}.`, fn: m => repo.anularPago(p.id, m) })}>Anular</button>
+                    )}
                   </li>
                 ))}
               </Lista>
             </section>
-          )}
-        </div>
-
-        <section>
-          <h2 className="text-lg font-extrabold mb-2">Pagos recibidos</h2>
-          {!pagos.length && <Vacio>Todavía no hay pagos. Al cobrar una cuota, aparece aquí.</Vacio>}
-          {pagos.length > 0 && (
-            <Lista>
-              {pagos.map(p => (
-                <li key={p.id} className="flex items-center gap-3 pl-4 py-2">
-                  <div className="flex-1 min-w-0 py-1">
-                    <p className="font-semibold leading-tight">{nombre(p)}</p>
-                    <p className="text-sm text-suave">{p.etiqueta}, {p.metodo}, {fechaCorta(p.fecha)}</p>
-                    {p.anulado && <p className="text-sm text-alerta">Anulado: {p.motivoAnulacion}</p>}
-                  </div>
-                  <span className={p.anulado ? 'line-through text-suave pr-4' : 'font-bold'}>{formatoPesos(p.monto)}</span>
-                  {!p.anulado && (
-                    <button className="min-h-11 pl-1 pr-4 text-sm text-suave underline"
-                      onClick={() => setAnular({ detalle: `${nombre(p)}, ${p.etiqueta}, ${formatoPesos(p.monto)}.`, fn: m => repo.anularPago(p.id, m) })}>Anular</button>
-                  )}
-                </li>
-              ))}
-            </Lista>
-          )}
-        </section>
+          ))}
+          {pagos.length > cuantos && <button onClick={() => setCuantos(cuantos + 30)} className="w-full min-h-13 border-t border-linea font-semibold text-marca hover:bg-piso">Ver pagos anteriores</button>}
+        </Tarjeta>
       </div>
 
       {cobro && (
@@ -99,6 +117,6 @@ export default function Cobros() {
         </Hoja>
       )}
       {anular && <HojaAnular titulo="Anular pago" detalle={anular.detalle} onAnular={anular.fn} onCerrar={() => setAnular(null)} />}
-    </div>
+    </>
   );
 }

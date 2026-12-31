@@ -67,7 +67,9 @@ export function crearCliente(proyecto, servidor = 'https://firestore.googleapis.
     const leer = nombre => pedir(`/${RAIZ}:runQuery`, { structuredQuery: { from: [{ collectionId: nombre }] }, ...instante })
       .filter(r => r.document)
       .map(({ document: d }) => ({ ...decodificarCampos(d.fields), id: d.name.slice(d.name.lastIndexOf('/') + 1) }));
-    return Object.fromEntries(COLECCIONES.map(n => [n, leer(n)]));
+    // Incluye colecciones que la app haya agregado después de instalar este programa.
+    const { collectionIds = [] } = pedir(`/${RAIZ}:listCollectionIds`, { pageSize: 100 });
+    return Object.fromEntries([...new Set([...COLECCIONES, ...collectionIds])].map(n => [n, leer(n)]));
   }
 
   // Escribe por tandas: Firestore acepta hasta 10 MB por envío.
@@ -79,8 +81,8 @@ export function crearCliente(proyecto, servidor = 'https://firestore.googleapis.
       tanda = [];
       peso = 0;
     };
-    for (const nombre of COLECCIONES) {
-      for (const { id, ...campos } of datos[nombre] || []) {
+    for (const [nombre, lista] of Object.entries(datos)) {
+      for (const { id, ...campos } of lista) {
         const escritura = { update: { name: `${base}/${RAIZ}/${nombre}/${id}`, fields: codificarCampos(campos) } };
         const suyo = JSON.stringify(escritura).length;
         if (peso + suyo > 4e6 || tanda.length === 300) enviar();

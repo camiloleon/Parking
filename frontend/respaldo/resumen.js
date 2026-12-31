@@ -1,7 +1,7 @@
 // Arma el resumen semanal con las mismas reglas que usa la app.
 import {
-  NOMBRE, TOTAL_PUESTOS, armarPuestos, camarasPorQuitar, estadoDeuda, fechaCorta, fechaLocal, formatoFecha, formatoPesos,
-  formatoPlaca, llavesPorDevolver, nombreMes, porVencer, precioActual, resumenFinanciero, resumenMes, saldoDe, sumarDias,
+  NOMBRE, TOTAL_PUESTOS, armarPuestos, camarasPorQuitar, cambioProgramado, cambiosDeTarifa, estadoDeuda, fechaCorta, fechaLocal, formatoFecha, formatoPesos,
+  formatoPlaca, llavesPorDevolver, nombreMes, porVencer, precioActual, precioProgramado, resumenFinanciero, resumenMes, retiroPedido, saldoDe, sumarDias,
 } from '../src/datos/dominio';
 
 const suma = lista => lista.reduce((s, x) => s + x.monto, 0);
@@ -54,6 +54,11 @@ export function calcularResumen(datos, hoy = fechaLocal()) {
     entradas: contratos.filter(c => enSemana(c.fechaInicio)),
     salidas: contratos.filter(c => c.estado === 'terminado' && enSemana(c.fechaFin)),
     porDevolver: contratos.map(c => ({ ...c, falta: loQueFalta(c, datos.camaras) })).filter(c => c.falta),
+    retiros: contratos.map(c => ({ ...c, retiro: retiroPedido(c, datos.retiros) })).filter(c => c.retiro)
+      .sort((a, b) => a.retiro.fecha.localeCompare(b.retiro.fecha)),
+    // Clientes que se registraron desde el enlace y esperan que los acepten.
+    porAceptar: datos.registros.filter(x => x.estado === 'lleno'),
+    cambioDePrecio: cambioProgramado(cambiosDeTarifa(datos), hoy),
     deudas: datos.deudas.map(d => ({ ...d, ...estadoDeuda(d, datos.abonos, hoy) })),
   };
 }
@@ -61,7 +66,8 @@ export function calcularResumen(datos, hoy = fechaLocal()) {
 const escapar = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 // Correo en HTML con estilos en línea: es lo que respetan Gmail y los celulares.
-export function correoHtml(r, { avisos = [], enlaceCarpeta }) {
+// `enlaceCarpeta` va solo en el correo de quien recibe la copia completa.
+export function correoHtml(r, { avisos = [], enlaceCarpeta = '' } = {}) {
   const corta = f => fechaCorta(f, r.hoy);
   const fila = (izquierda, detalle, valor, color = '#1d2433') => `<tr>
 <td style="padding:8px 8px 8px 0;border-bottom:1px solid #e3e6ec">${escapar(izquierda)}${detalle ? `<br><span style="color:#5b6475;font-size:14px">${escapar(detalle)}</span>` : ''}</td>
@@ -82,6 +88,13 @@ export function correoHtml(r, { avisos = [], enlaceCarpeta }) {
 ${avisos.map(a => `<p style="background:#fdecea;color:${rojo};padding:12px;font-weight:bold">${escapar(a)}</p>`).join('')}
 <p style="font-size:18px;margin:0">Entraron <b>${formatoPesos(r.entro)}</b>. ${r.finanzas.vencido > 0
     ? `Hay <b style="color:${rojo}">${formatoPesos(r.finanzas.vencido)}</b> vencidos sin pagar.` : 'Nadie tiene pagos vencidos.'} ${r.ocupados} de ${TOTAL_PUESTOS} puestos están ocupados.</p>
+${seccion('Por resolver en la app', [
+    ...r.porAceptar.map(x => fila(`${x.datos.nombre}, ${formatoPlaca(x.datos.placa)}`, `Se registró para el puesto ${x.puesto}. Falta aceptarlo${x.pago ? ` y confirmar su pago (${x.pago})` : ''}`, '')),
+    ...r.retiros.map(c => fila(quien(c), `Puesto ${c.puesto}. Pidió retirarse el ${corta(c.retiro.fecha)}`, '')),
+  ])}
+${r.cambioDePrecio ? seccion(`Precio base desde el ${corta(r.cambioDePrecio.desde)}`, [
+    fila('Automóvil', '', `${formatoPesos(r.cambioDePrecio.auto.mes)} al mes`), fila('Camioneta', '', `${formatoPesos(r.cambioDePrecio.camioneta.mes)} al mes`),
+  ]) : ''}
 ${seccion('Pagos vencidos', r.vencidos.map(c => fila(quien(c), `${lugar(c)}, venció el ${corta(c.saldo.vencidas[0].vence)}`, formatoPesos(c.saldo.totalVencido), rojo)))}
 ${seccion('Vencen en los próximos 7 días', r.proximos.map(c => fila(quien(c), `${lugar(c)}, vence el ${corta(c.cuota.vence)}`, formatoPesos(c.cuota.monto))), 'Ninguno.')}
 ${seccion('Pagos recibidos', r.pagos.map(p => fila(`${p.cliente}, ${formatoPlaca(p.vehiculoId)}`, `${p.etiqueta}, ${p.metodo}, ${corta(p.fecha)}`, formatoPesos(p.monto))), 'No se anotaron pagos esta semana.')}
@@ -99,7 +112,9 @@ ${seccion('Llaves y cámaras pendientes', r.porDevolver.map(c => fila(quien(c), 
 ${seccion('Anotados tarde, con fecha de semanas anteriores', r.tardios.map(x => fila(movimiento(x)[0], [x.etiqueta, corta(x.fecha)].filter(Boolean).join(', '), formatoPesos(x.monto))))}
 ${seccion('Anulados esta semana', r.anulados.map(x => fila(movimiento(x)[0], `Motivo: ${x.motivoAnulacion}`, formatoPesos(x.monto))))}
 <h2 style="font-size:18px;margin:28px 0 4px">Copia de seguridad</h2>
-<p style="margin:4px 0">La copia de hoy quedó guardada en <a href="${escapar(enlaceCarpeta)}">Google Drive</a>. Si la aplicación se cae, abre el archivo de Excel: tiene quién está en cada puesto, su teléfono y cuánto debe. Tiene datos personales, no lo reenvíes.</p>
+<p style="margin:4px 0">${enlaceCarpeta
+    ? `La copia de hoy quedó guardada en <a href="${escapar(enlaceCarpeta)}">Google Drive</a>. Si la aplicación se cae, abre el archivo de Excel: tiene quién está en cada puesto, su teléfono y cuánto debe. Los archivos tienen datos personales, no los reenvíes.`
+    : 'La copia de hoy quedó guardada en el Google Drive del administrador.'}</p>
 </div>`;
 }
 
@@ -114,13 +129,14 @@ export function hojasExcel(datos, hoy = fechaLocal()) {
     const v = vehiculos.get(c.vehiculoId) || {};
     const s = saldoDe(c, hoy);
     return [...persona(c.clienteId), formatoPlaca(c.vehiculoId), v.tipo || '', v.color || '', formatoFecha(c.fechaInicio),
-      c.duracion === 'mes' ? 'Mensual' : 'Diario', precioActual(c), s.total, s.totalVencido, formatoFecha(s.pendientes[0]?.vence)];
+      c.duracion === 'mes' ? 'Mensual' : 'Diario', precioActual(c, hoy), s.total, s.totalVencido, formatoFecha(s.pendientes[0]?.vence)];
   };
+  const subida = c => { const p = precioProgramado(c, hoy); return p ? `${formatoPesos(p.valor)} desde el ${formatoFecha(p.desde)}` : ''; };
   const TITULOS = ['Cliente', 'Cédula', 'Teléfono', 'Placa', 'Tipo', 'Vehículo', 'Desde', 'Cobro', 'Valor', 'Debe', 'Vencido', 'Vence el'];
   return [
-    ['Puestos', [['Puesto', ...TITULOS, 'Llaves entregadas', 'Cámaras que ve'],
+    ['Puestos', [['Puesto', ...TITULOS, 'Precio que viene', 'Llaves entregadas', 'Cámaras que ve'],
       ...armarPuestos(datos, hoy).map(p => (p.contrato
-        ? [p.numero, ...contrato(p.contrato), p.contrato.entrega?.llaves || 0, datos.camaras.filter(c => p.contrato.camaras?.includes(c.id)).map(c => c.nombre).join(', ')]
+        ? [p.numero, ...contrato(p.contrato), subida(p.contrato), p.contrato.entrega?.llaves || 0, datos.camaras.filter(c => p.contrato.camaras?.includes(c.id)).map(c => c.nombre).join(', ')]
         : [p.numero, 'Libre']))]],
     ['Ya salieron', [['Puesto', ...TITULOS, 'Salió el', 'Falta'],
       ...datos.contratos.filter(c => c.estado === 'terminado').sort((a, b) => b.fechaFin.localeCompare(a.fechaFin))

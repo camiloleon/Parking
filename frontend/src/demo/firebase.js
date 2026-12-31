@@ -1,7 +1,10 @@
 // Reemplazo de Firebase en memoria para `vite --mode demo`: la app corre igual,
 // con las mismas reglas de negocio, pero sin conexión y con datos inventados.
 // Implementa solo lo que usan repositorio.js, ProveedorDatos.jsx y Login.jsx.
-const USUARIO = { uid: 'demo', email: 'demo@example.com' };
+const ADMIN = { uid: 'demo', email: 'demo@example.com' };
+export const CLIENTE = { uid: 'demo-cliente', email: 'cliente@example.com' };
+const NUEVO = { uid: 'demo-nuevo', email: 'nuevo@example.com' };
+let usuario = ADMIN;
 const auth = {};
 const docs = new Map();
 const oyentes = new Set();
@@ -9,9 +12,9 @@ let serie = 0;
 const BORRAR = Symbol('borrar');
 
 const enColeccion = ruta => [...docs].filter(([r]) => r.slice(0, r.lastIndexOf('/')) === ruta);
-const foto = (ref, d = docs.get(ref.ruta)) => ({ id: ref.id, ref, exists: () => d !== undefined, data: () => d });
+const foto = (ref, d = docs.get(ref.ruta)) => ({ id: ref.id, ref, exists: () => d !== undefined, data: () => d, metadata: { fromCache: false } });
 const consulta = c => {
-  const lista = enColeccion(c.ruta).filter(([, d]) => !c.filtro || d[c.filtro[0]] === c.filtro[1]).map(([r]) => foto(doc(null, r)));
+  const lista = enColeccion(c.ruta).filter(([, d]) => (c.filtros || []).every(([campo, valor]) => d[campo] === valor)).map(([r]) => foto(doc(null, r)));
   return { docs: lista, empty: !lista.length, metadata: { fromCache: false } };
 };
 function aplicar(actual, cambios, conRutas) {
@@ -35,13 +38,13 @@ export function doc(base, ...partes) {
   return { ruta: completa, id: completa.slice(completa.lastIndexOf('/') + 1) };
 }
 export const where = (campo, _, valor) => [campo, valor];
-export const query = (c, filtro) => ({ ...c, filtro });
+export const query = (c, ...filtros) => ({ ...c, filtros });
 export const serverTimestamp = () => Date.now();
 export const deleteField = () => BORRAR;
-export const getDoc = async ref => (ref.ruta === `admins/${USUARIO.email}` ? foto(ref, {}) : foto(ref));
+export const getDoc = async ref => (ref.ruta === `admins/${ADMIN.email}` ? foto(ref, {}) : foto(ref));
 export const getDocs = async c => consulta(c);
 export function onSnapshot(c, _, alCambiar) {
-  const avisar = () => alCambiar(consulta(c));
+  const avisar = () => alCambiar(c.id ? foto(c) : consulta(c));
   oyentes.add(avisar);
   avisar();
   return () => oyentes.delete(avisar);
@@ -62,8 +65,16 @@ export const getAuth = () => auth;
 export const connectAuthEmulator = () => {};
 export function onAuthStateChanged(a, alCambiar) {
   a.avisar = alCambiar;
-  queueMicrotask(() => alCambiar(USUARIO));
+  queueMicrotask(() => alCambiar(usuario));
   return () => {};
 }
-export const signInWithPopup = async a => a.avisar(USUARIO);
+export const signInWithPopup = async a => a.avisar(usuario);
+export const verComo = quien => { usuario = { cliente: CLIENTE, nuevo: NUEVO }[quien] || ADMIN; auth.avisar(usuario); };
 export const signOut = async a => a.avisar(null);
+
+// El último enlace de registro, hasta que el cliente nuevo tenga su cuenta.
+export function enlaceAbierto() {
+  if (docs.get(`parqueaderos/san-joseph/accesos/${NUEVO.email}`)?.activo) return '/';
+  const abiertos = enColeccion('parqueaderos/san-joseph/registros').filter(([, d]) => d.estado === 'abierto');
+  return abiertos.length ? `/registro/${abiertos.at(-1)[0].split('/').at(-1)}` : '/';
+}

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  armarPuestos, buscar, camarasPorQuitar, cuotasDe, enlaceWhatsApp, estadoDeuda, fechaLocal, formatoPlaca, normalizarPlaca,
-  llavesPorDevolver, porVencer, rangoPuestos, resumenFinanciero, resumenMes, textoPuestos, saldoDe, sumarDias, sumarMeses,
+  armarPuestos, avisoDeInicio, buscar, camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, estadoDeuda, fechaLocal, formatoPlaca, normalizarPlaca,
+  llavesPorDevolver, mensajeDeCobro, porVencer, preciosAlEditar, rangoPuestos, resumenFinanciero, resumenMes, textoPuestos, saldoDe, sumarDias, sumarMeses, mensajeDeRetiro, retiroPedido, saldoAlSalir,
+  planDePrecios, precioActual, precioProgramado, preciosConCambio, preciosIniciales, primeraCuotaDesde, sinProgramado, tarifaEn,
 } from '../src/datos/dominio';
 
 const contrato = (extra = {}) => ({
@@ -140,4 +141,120 @@ it('da formato a la placa y al enlace de WhatsApp', () => {
   expect(formatoPlaca('ABC123')).toBe('ABC 123');
   expect(enlaceWhatsApp('300 123 4567', 'Hola, ¿qué tal?')).toBe('https://wa.me/573001234567?text=Hola%2C%20%C2%BFqu%C3%A9%20tal%3F');
   expect(enlaceWhatsApp('300', 'x')).toBeNull();
+});
+
+it('irse el día del corte no cobra el mes que no usó', () => {
+  const c = contrato({ fechaInicio: '2026-01-10', precios: [{ desde: '2026-01-10', valor: 70000 }] });
+  expect(saldoDe({ ...c, fechaFin: '2026-02-10' }, '2026-02-10').total).toBe(70000);
+});
+
+describe('recordatorio de cobro', () => {
+  const c = contrato({ fechaInicio: '2026-01-10', precios: [{ desde: '2026-01-10', valor: 70000 }], cuotasPagadas: { 1: 'p' } });
+  const texto = (hoy, pago) => mensajeDeCobro({ cliente: { nombre: 'Ana' }, contrato: c, saldo: saldoDe(c, hoy) }, pago, hoy);
+  it('pide solo lo vencido y dice dónde pagar', () => {
+    expect(texto('2026-03-12', 'Nequi 300.')).toBe('Hola Ana, te escribo de Parking San Joseph. Tienes pendiente $70.000 del puesto 1, placa ABC 123: febrero 2026 (venció el 10 de mar). Puedes pagar así: Nequi 300. Gracias.');
+  });
+  it('si nada ha vencido, solo recuerda la fecha', () => {
+    expect(texto('2026-02-11')).toContain('Te recuerdo que la cuota de febrero 2026 del puesto 1, placa ABC 123, por $70.000, vence el 10 de mar.');
+  });
+});
+
+it('cambiar la fecha de inicio conserva los precios que siguen vigentes', () => {
+  const c = { fechaInicio: '2026-01-10', duracion: 'mes', precios: [{ desde: '2026-01-10', valor: 70000 }, { desde: '2026-03-01', valor: 80000 }] };
+  const f = { fechaInicio: '2026-01-15', tipo: 'auto', duracion: 'mes', precio: 80000 };
+  expect(preciosAlEditar(c, f, '2026-03-10')).toEqual([{ desde: '2026-01-15', valor: 70000 }, { desde: '2026-03-01', valor: 80000 }]);
+  expect(preciosAlEditar(c, { ...f, duracion: 'dia', precio: 10000 }, '2026-03-10')).toEqual([{ desde: '2026-01-15', valor: 10000 }]);
+});
+
+it('avisa de un inicio lejano', () => {
+  const f = { duracion: 'mes', precio: 70000 };
+  expect(avisoDeInicio({ ...f, fechaInicio: '2026-02-20' }, '2026-03-15')).toBeNull();
+  expect(avisoDeInicio({ ...f, fechaInicio: '2025-03-15' }, '2026-03-14')).toBe('Con esa fecha quedan 12 cuotas por cobrar, $840.000 en total.');
+  expect(avisoDeInicio({ ...f, fechaInicio: '2026-12-15' }, '2026-03-15')).toContain('Empieza dentro de 275 días');
+  expect(avisoDeInicio({ ...f, fechaInicio: '0002-01-01' }, '2026-03-15')).toBeNull();
+});
+
+it('la deuda de un contrato terminado sigue a la persona, no a quien compre el carro', () => {
+  const viejo = contrato({ estado: 'terminado', fechaFin: '2026-02-28' });
+  const datos = { clientes: [{ id: 'x', nombre: 'Ana Ruiz' }], contratos: [viejo] };
+  expect(deudaAnterior(datos, { clienteId: 'x' }, '2026-05-01')).toBe(70000);
+  expect(deudaAnterior(datos, { clienteId: 'y', vehiculoId: 'ABC123', nombre: 'ana ruíz' }, '2026-05-01')).toBe(70000);
+  expect(deudaAnterior(datos, { clienteId: 'y', vehiculoId: 'ABC123', nombre: 'Luis' }, '2026-05-01')).toBe(0);
+});
+
+describe('retiro pedido por el cliente', () => {
+  const contrato = { id: 'c1', estado: 'activo', puesto: 4, vehiculoId: 'ABC123', fechaInicio: '2026-01-10', fechaFin: null, duracion: 'mes', precios: [{ desde: '2026-01-10', valor: 70000 }], cuotasPagadas: { 1: 'p1', 2: 'p2' }, entrega: { llaves: 1 } };
+
+  it('lo que deberá incluye las cuotas que empiecen antes del día de salida', () => {
+    expect(saldoAlSalir(contrato, '2026-03-20', '2026-03-15').total).toBe(70000);
+    expect(saldoAlSalir(contrato, '2026-04-10', '2026-03-15').total).toBe(70000);
+    expect(saldoAlSalir(contrato, '2026-04-11', '2026-03-15').total).toBe(140000);
+  });
+
+  it('deja de estar pendiente si se cancela o si el contrato termina', () => {
+    const pedido = { id: 'c1', estado: 'pedido', fecha: '2026-03-20' };
+    expect(retiroPedido(contrato, [pedido])).toBe(pedido);
+    expect(retiroPedido(contrato, [{ ...pedido, estado: 'cancelado' }])).toBe(null);
+    expect(retiroPedido({ ...contrato, estado: 'terminado' }, [pedido])).toBe(null);
+  });
+
+  it('el aviso por WhatsApp pregunta por la llave', () => {
+    expect(mensajeDeRetiro({ nombre: 'Ana', contrato, fecha: '2026-03-20' }, '2026-03-15')).toBe('Hola, soy Ana. Voy a entregar el puesto 4, placa ABC 123, el 20 de mar. ¿A quién le entrego la llave?');
+  });
+});
+
+describe('cambio general de precios', () => {
+  const T = (auto, camioneta, desde) => ({ desde, auto: { mes: auto, dia: 10000 }, camioneta: { mes: camioneta, dia: 12000 } });
+  const enero = T(80000, 95000, '2027-01-01');
+  const viejo = { fechaInicio: '2026-11-12', duracion: 'mes', precios: [{ desde: '2026-11-12', valor: 70000 }] };
+  const futuro = { fechaInicio: '2027-01-05', duracion: 'mes', precios: [{ desde: '2027-01-05', valor: 70000 }] };
+
+  it('la cuota en curso conserva su precio y la siguiente ya sube', () => {
+    const c = { ...viejo, precios: preciosConCambio(viejo, 80000, '2027-01-01') };
+    expect(cuotasDe(c, '2027-01-20').map(q => q.monto)).toEqual([70000, 70000, 80000]);
+    expect(primeraCuotaDesde(c, '2027-01-01')).toBe('2027-01-12');
+    expect([precioActual(c, '2026-12-31'), precioActual(c, '2027-01-01')]).toEqual([70000, 80000]);
+    expect(precioProgramado(c, '2026-12-31')).toEqual({ desde: '2027-01-01', valor: 80000 });
+    expect(sinProgramado(c.precios, enero)).toEqual(viejo.precios);
+  });
+
+  it('un contrato que empieza después del cambio paga el nuevo desde su inicio, y se puede cancelar', () => {
+    const c = { ...futuro, precios: preciosConCambio(futuro, 80000, '2027-01-01') };
+    expect(cuotasDe(c, '2027-01-05')[0].monto).toBe(80000);
+    expect(precioActual(c, '2026-12-31')).toBe(80000);
+    expect(sinProgramado(c.precios, enero)).toEqual(futuro.precios);
+  });
+
+  it('un cliente nuevo paga la tarifa de su fecha y le aplica el cambio que viene', () => {
+    const f = { tipo: 'auto', duracion: 'mes', fechaInicio: '2026-12-20', precio: 70000 };
+    expect(tarifaEn([enero], '2026-12-31').auto.mes).toBe(70000);
+    expect(tarifaEn([enero], '2027-01-01').auto.mes).toBe(80000);
+    expect(preciosIniciales(f, [enero])).toEqual([{ desde: '2026-12-20', valor: 70000 }, { desde: '2027-01-01', valor: 80000 }]);
+    expect(preciosIniciales({ ...f, precio: 60000 }, [enero])).toHaveLength(1);
+    expect(preciosIniciales({ ...f, fechaInicio: '2027-01-02', precio: 80000 }, [enero])).toHaveLength(1);
+  });
+
+  it('editar otros datos conserva el cambio programado; un precio particular queda fijo', () => {
+    const c = { ...viejo, precios: preciosConCambio(viejo, 80000, '2027-01-01') };
+    const f = { fechaInicio: c.fechaInicio, tipo: 'auto', duracion: 'mes', precio: 70000 };
+    expect(preciosAlEditar(c, f, '2026-12-20', [enero])).toEqual(c.precios);
+    expect(preciosAlEditar(c, { ...f, precio: 65000 }, '2026-12-20', [enero])).toEqual([viejo.precios[0], { desde: '2026-12-20', valor: 65000 }]);
+    const particular = { ...viejo, precios: [{ desde: viejo.fechaInicio, valor: 60000 }] };
+    expect(preciosAlEditar(particular, f, '2026-12-20', [enero]).slice(1)).toEqual([{ desde: '2026-12-20', valor: 70000 }, { desde: '2027-01-01', valor: 80000 }]);
+  });
+
+  it('el plan sube la tarifa normal y respeta los precios particulares', () => {
+    const activo = (id, puesto, vehiculoId, valor) => ({ ...viejo, id, puesto, vehiculoId, clienteId: id, estado: 'activo', precios: [{ desde: viejo.fechaInicio, valor }] });
+    const datos = {
+      ajustes: [], clientes: [], vehiculos: [{ id: 'A', tipo: 'auto' }, { id: 'B', tipo: 'camioneta' }, { id: 'C', tipo: 'auto' }],
+      contratos: [activo('c', 3, 'C', 60000), activo('a', 1, 'A', 70000), activo('b', 2, 'B', 80000), { ...activo('d', 4, 'A', 70000), estado: 'terminado' }],
+    };
+    const plan = elegidos => planDePrecios(datos, enero, '2027-01-01', elegidos, '2026-12-31').map(p => [p.contrato.id, p.nuevo, p.particular]);
+    expect(plan()).toEqual([['a', 80000, false], ['b', 95000, false], ['c', 60000, true]]);
+    expect(plan({ c: 65000 })[2][1]).toBe(65000);
+    // Dejar un carro en 70.000 se recuerda al corregir el cambio programado.
+    datos.ajustes = [{ id: 'tarifas', cambios: [enero] }];
+    datos.contratos[2].precios = preciosConCambio(datos.contratos[2], 95000, enero.desde);
+    expect(plan()).toEqual([['a', 70000, false], ['b', 95000, false], ['c', 60000, true]]);
+  });
 });

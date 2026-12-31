@@ -1,20 +1,6 @@
 // Archivo generado con `npm run build:respaldo`. Los cambios se hacen en frontend/respaldo/.
 var Respaldo = (function(exports) {
 	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
-	//#region src/datos/colecciones.js
-	var RAIZ = "parqueaderos/san-joseph";
-	var COLECCIONES = [
-		"puestos",
-		"clientes",
-		"vehiculos",
-		"contratos",
-		"pagos",
-		"gastos",
-		"deudas",
-		"abonos",
-		"camaras"
-	];
-	//#endregion
 	//#region src/datos/dominio.js
 	var NOMBRE = "Parking San Joseph";
 	[
@@ -81,7 +67,16 @@ var Respaldo = (function(exports) {
 		const vigentes = precios.filter((p) => p.desde <= fecha);
 		return (vigentes.length ? vigentes[vigentes.length - 1] : precios[0]).valor;
 	}
-	var precioActual = (contrato) => contrato.precios[contrato.precios.length - 1].valor;
+	var elMayor = (a, b) => a > b ? a : b;
+	var precioActual = ({ precios, fechaInicio }, hoy = fechaLocal()) => precioEn(precios, elMayor(hoy, fechaInicio));
+	function precioProgramado({ precios, fechaInicio }, hoy = fechaLocal()) {
+		return precios.find((p) => p.desde > elMayor(hoy, fechaInicio)) || null;
+	}
+	var cambiosDeTarifa = (datos) => {
+		var _datos$ajustes$find;
+		return ((_datos$ajustes$find = datos.ajustes.find((a) => a.id === "tarifas")) === null || _datos$ajustes$find === void 0 ? void 0 : _datos$ajustes$find.cambios) || [];
+	};
+	var cambioProgramado = (cambios, hoy = fechaLocal()) => cambios.find((c) => c.desde > hoy) || null;
 	var MESES = [
 		"Enero",
 		"Febrero",
@@ -138,6 +133,10 @@ var Respaldo = (function(exports) {
 	function llavesPorDevolver({ estado, entrega, devolucion }) {
 		if (estado !== "terminado") return 0;
 		return Math.max(0, ((entrega === null || entrega === void 0 ? void 0 : entrega.llaves) || 0) - ((devolucion === null || devolucion === void 0 ? void 0 : devolucion.llaves) || 0));
+	}
+	function retiroPedido(contrato, retiros) {
+		if (contrato.estado !== "activo") return null;
+		return retiros.find((r) => r.id === contrato.id && r.estado === "pedido") || null;
 	}
 	function camarasPorQuitar(contrato, camaras) {
 		return camaras.filter((c) => {
@@ -269,6 +268,25 @@ var Respaldo = (function(exports) {
 		];
 	}
 	//#endregion
+	//#region src/datos/colecciones.js
+	var RAIZ = "parqueaderos/san-joseph";
+	var COLECCIONES = [
+		"puestos",
+		"clientes",
+		"vehiculos",
+		"contratos",
+		"pagos",
+		"gastos",
+		"deudas",
+		"abonos",
+		"camaras",
+		"ajustes",
+		"accesos",
+		"invitaciones",
+		"retiros",
+		"registros"
+	];
+	//#endregion
 	//#region respaldo/firestore.js
 	var MARCA_FECHA = "firestore/timestamp/1.0";
 	function decodificar(v) {
@@ -330,7 +348,8 @@ var Respaldo = (function(exports) {
 				...decodificarCampos(d.fields),
 				id: d.name.slice(d.name.lastIndexOf("/") + 1)
 			}));
-			return Object.fromEntries(COLECCIONES.map((n) => [n, leer(n)]));
+			const { collectionIds = [] } = pedir(`/${RAIZ}:listCollectionIds`, { pageSize: 100 });
+			return Object.fromEntries([...new Set([...COLECCIONES, ...collectionIds])].map((n) => [n, leer(n)]));
 		}
 		function escribirTodo(datos) {
 			let tanda = [];
@@ -340,7 +359,7 @@ var Respaldo = (function(exports) {
 				tanda = [];
 				peso = 0;
 			};
-			for (const nombre of COLECCIONES) for (const { id, ...campos } of datos[nombre] || []) {
+			for (const [nombre, lista] of Object.entries(datos)) for (const { id, ...campos } of lista) {
 				const escritura = { update: {
 					name: `${base}/${RAIZ}/${nombre}/${id}`,
 					fields: codificarCampos(campos)
@@ -430,6 +449,12 @@ var Respaldo = (function(exports) {
 				...c,
 				falta: loQueFalta(c, datos.camaras)
 			})).filter((c) => c.falta),
+			retiros: contratos.map((c) => ({
+				...c,
+				retiro: retiroPedido(c, datos.retiros)
+			})).filter((c) => c.retiro).sort((a, b) => a.retiro.fecha.localeCompare(b.retiro.fecha)),
+			porAceptar: datos.registros.filter((x) => x.estado === "lleno"),
+			cambioDePrecio: cambioProgramado(cambiosDeTarifa(datos), hoy),
 			deudas: datos.deudas.map((d) => ({
 				...d,
 				...estadoDeuda(d, datos.abonos, hoy)
@@ -437,7 +462,7 @@ var Respaldo = (function(exports) {
 		};
 	}
 	var escapar = (t) => String(t !== null && t !== void 0 ? t : "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-	function correoHtml(r, { avisos = [], enlaceCarpeta }) {
+	function correoHtml(r, { avisos = [], enlaceCarpeta = "" } = {}) {
 		const corta = (f) => fechaCorta(f, r.hoy);
 		const fila = (izquierda, detalle, valor, color = "#1d2433") => `<tr>
 <td style="padding:8px 8px 8px 0;border-bottom:1px solid #e3e6ec">${escapar(izquierda)}${detalle ? `<br><span style="color:#5b6475;font-size:14px">${escapar(detalle)}</span>` : ""}</td>
@@ -453,6 +478,8 @@ var Respaldo = (function(exports) {
 <p style="margin:2px 0 16px;color:#5b6475">Semana del ${escapar(corta(r.desde))} al ${escapar(corta(r.hasta))}</p>
 ${avisos.map((a) => `<p style="background:#fdecea;color:${rojo};padding:12px;font-weight:bold">${escapar(a)}</p>`).join("")}
 <p style="font-size:18px;margin:0">Entraron <b>${formatoPesos(r.entro)}</b>. ${r.finanzas.vencido > 0 ? `Hay <b style="color:${rojo}">${formatoPesos(r.finanzas.vencido)}</b> vencidos sin pagar.` : "Nadie tiene pagos vencidos."} ${r.ocupados} de 20 puestos están ocupados.</p>
+${seccion("Por resolver en la app", [...r.porAceptar.map((x) => fila(`${x.datos.nombre}, ${formatoPlaca(x.datos.placa)}`, `Se registró para el puesto ${x.puesto}. Falta aceptarlo${x.pago ? ` y confirmar su pago (${x.pago})` : ""}`, "")), ...r.retiros.map((c) => fila(quien(c), `Puesto ${c.puesto}. Pidió retirarse el ${corta(c.retiro.fecha)}`, ""))])}
+${r.cambioDePrecio ? seccion(`Precio base desde el ${corta(r.cambioDePrecio.desde)}`, [fila("Automóvil", "", `${formatoPesos(r.cambioDePrecio.auto.mes)} al mes`), fila("Camioneta", "", `${formatoPesos(r.cambioDePrecio.camioneta.mes)} al mes`)]) : ""}
 ${seccion("Pagos vencidos", r.vencidos.map((c) => fila(quien(c), `${lugar(c)}, venció el ${corta(c.saldo.vencidas[0].vence)}`, formatoPesos(c.saldo.totalVencido), rojo)))}
 ${seccion("Vencen en los próximos 7 días", r.proximos.map((c) => fila(quien(c), `${lugar(c)}, vence el ${corta(c.cuota.vence)}`, formatoPesos(c.cuota.monto))), "Ninguno.")}
 ${seccion("Pagos recibidos", r.pagos.map((p) => fila(`${p.cliente}, ${formatoPlaca(p.vehiculoId)}`, `${p.etiqueta}, ${p.metodo}, ${corta(p.fecha)}`, formatoPesos(p.monto))), "No se anotaron pagos esta semana.")}
@@ -471,7 +498,7 @@ ${seccion("Llaves y cámaras pendientes", r.porDevolver.map((c) => fila(quien(c)
 ${seccion("Anotados tarde, con fecha de semanas anteriores", r.tardios.map((x) => fila(movimiento(x)[0], [x.etiqueta, corta(x.fecha)].filter(Boolean).join(", "), formatoPesos(x.monto))))}
 ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `Motivo: ${x.motivoAnulacion}`, formatoPesos(x.monto))))}
 <h2 style="font-size:18px;margin:28px 0 4px">Copia de seguridad</h2>
-<p style="margin:4px 0">La copia de hoy quedó guardada en <a href="${escapar(enlaceCarpeta)}">Google Drive</a>. Si la aplicación se cae, abre el archivo de Excel: tiene quién está en cada puesto, su teléfono y cuánto debe. Tiene datos personales, no lo reenvíes.</p>
+<p style="margin:4px 0">${enlaceCarpeta ? `La copia de hoy quedó guardada en <a href="${escapar(enlaceCarpeta)}">Google Drive</a>. Si la aplicación se cae, abre el archivo de Excel: tiene quién está en cada puesto, su teléfono y cuánto debe. Los archivos tienen datos personales, no los reenvíes.` : "La copia de hoy quedó guardada en el Google Drive del administrador."}</p>
 </div>`;
 	}
 	function hojasExcel(datos, hoy = fechaLocal()) {
@@ -498,11 +525,15 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 				v.color || "",
 				formatoFecha(c.fechaInicio),
 				c.duracion === "mes" ? "Mensual" : "Diario",
-				precioActual(c),
+				precioActual(c, hoy),
 				s.total,
 				s.totalVencido,
 				formatoFecha((_s$pendientes$ = s.pendientes[0]) === null || _s$pendientes$ === void 0 ? void 0 : _s$pendientes$.vence)
 			];
+		};
+		const subida = (c) => {
+			const p = precioProgramado(c, hoy);
+			return p ? `${formatoPesos(p.valor)} desde el ${formatoFecha(p.desde)}` : "";
 		};
 		const TITULOS = [
 			"Cliente",
@@ -522,6 +553,7 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 			["Puestos", [[
 				"Puesto",
 				...TITULOS,
+				"Precio que viene",
 				"Llaves entregadas",
 				"Cámaras que ve"
 			], ...armarPuestos(datos, hoy).map((p) => {
@@ -529,6 +561,7 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 				return p.contrato ? [
 					p.numero,
 					...contrato(p.contrato),
+					subida(p.contrato),
 					((_p$contrato$entrega = p.contrato.entrega) === null || _p$contrato$entrega === void 0 ? void 0 : _p$contrato$entrega.llaves) || 0,
 					datos.camaras.filter((c) => {
 						var _p$contrato$camaras;
@@ -622,9 +655,15 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 	var MAXIMO_ADJUNTOS = 15e6;
 	var propiedades = () => PropertiesService.getScriptProperties();
 	var ajuste = (nombre, defecto) => (propiedades().getProperty(nombre) || "").trim() || defecto;
-	var correos = () => ajuste("CORREOS", Session.getEffectiveUser().getEmail());
+	var lista = (texto) => texto.split(/[,;\s]+/).filter(Boolean);
+	var administrador = () => Session.getEffectiveUser().getEmail();
+	var conCopia = () => lista(ajuste("CORREOS_COPIA", administrador()));
+	function soloResumen() {
+		const yaReciben = conCopia().map((c) => c.toLowerCase());
+		return lista(ajuste("CORREOS", "")).filter((c) => !yaReciben.includes(c.toLowerCase()));
+	}
 	var cliente = () => crearCliente(ajuste("PROYECTO", "parksanjoseph"), ajuste("SERVIDOR"));
-	var contar = (datos) => COLECCIONES.reduce((s, n) => s + (datos[n] || []).length, 0);
+	var contar = (datos) => Object.values(datos).reduce((s, registros) => s + registros.length, 0);
 	function carpeta() {
 		const guardada = propiedades().getProperty("CARPETA");
 		if (guardada) try {
@@ -672,24 +711,32 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 				avisos.push("La copia completa pesa mucho para enviarla por correo. Está en Google Drive.");
 			}
 			const r = calcularResumen(datos, hoy);
-			MailApp.sendEmail({
-				to: correos(),
+			const mensaje = {
 				name: NOMBRE,
 				subject: `Resumen del parqueadero, ${fechaCorta(r.desde, hoy)} al ${fechaCorta(r.hasta, hoy)}`,
-				body: "Abre este correo en un programa que muestre HTML.",
+				body: "Abre este correo en un programa que muestre HTML."
+			};
+			MailApp.sendEmail({
+				...mensaje,
+				to: conCopia().join(","),
 				htmlBody: correoHtml(r, {
 					avisos,
 					enlaceCarpeta: copia.enlace
 				}),
 				attachments: adjuntos
 			});
+			if (soloResumen().length) MailApp.sendEmail({
+				...mensaje,
+				to: soloResumen().join(","),
+				htmlBody: correoHtml(r, { avisos })
+			});
 			propiedades().setProperty("REGISTROS", String(total));
 		} catch (e) {
 			MailApp.sendEmail({
-				to: correos(),
+				to: conCopia().join(","),
 				name: NOMBRE,
-				subject: "No se pudo hacer la copia semanal del parqueadero",
-				body: `Esta semana no se completó la copia de seguridad. Las copias anteriores siguen en Google Drive.\n\nDetalle: ${e.message}`
+				subject: "Falló el resumen semanal del parqueadero",
+				body: `Esta semana no se completó la copia de seguridad o el envío del resumen. Las copias anteriores siguen en Google Drive.\n\nDetalle: ${e.message}`
 			});
 			throw e;
 		}
@@ -698,7 +745,7 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 		enviarResumenSemanal();
 		for (const t of ScriptApp.getProjectTriggers()) if (t.getHandlerFunction() === "enviarResumenSemanal") ScriptApp.deleteTrigger(t);
 		ScriptApp.newTrigger("enviarResumenSemanal").timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
-		console.log(`Listo. El resumen llegará cada lunes entre las 7 y las 8 a. m. a: ${correos()}`);
+		console.log(`Listo. Cada lunes entre las 7 y las 8 a. m. llegará el resumen con la copia a ${conCopia().join(", ")}${soloResumen().length ? `, y solo el resumen a ${soloResumen().join(", ")}` : ""}.`);
 	}
 	var canonico = (v) => JSON.stringify(v, (_, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x);
 	function ultimaCopia() {
@@ -720,21 +767,19 @@ ${seccion("Anulados esta semana", r.anulados.map((x) => fila(movimiento(x)[0], `
 		return JSON.parse(r.getContentText("UTF-8"));
 	}
 	function restaurarCopia() {
-		var _copia$n;
-		const copia = leerArchivo(ajuste("COPIA") || ultimaCopia());
-		if (copia.version !== 1 || !Array.isArray(copia.contratos) || !Array.isArray(copia.pagos)) throw new Error("El archivo no es una copia del parqueadero.");
-		for (const n of COLECCIONES) (_copia$n = copia[n]) !== null && _copia$n !== void 0 || (copia[n] = []);
+		const { fecha, version, ...copia } = leerArchivo(ajuste("COPIA") || ultimaCopia());
+		if (version !== 1 || !Array.isArray(copia.contratos) || !Array.isArray(copia.pagos)) throw new Error("El archivo no es una copia del parqueadero.");
 		if (!contar(copia)) throw new Error("Esa copia está vacía. Elige otra en la propiedad COPIA.");
 		const base = cliente();
 		const actual = base.leerTodo({ enUnInstante: false });
-		for (const n of COLECCIONES) {
-			const enCopia = new Map(copia[n].map((x) => [x.id, canonico(x)]));
+		for (const n of Object.keys(actual)) {
+			const enCopia = new Map((copia[n] || []).map((x) => [x.id, canonico(x)]));
 			if (actual[n].some((x) => enCopia.get(x.id) !== canonico(x))) throw new Error("La base de datos ya tiene información distinta a la copia. No se cambió nada.");
 		}
 		base.escribirTodo(copia);
 		const total = contar(base.leerTodo({ enUnInstante: false }));
 		if (total !== contar(copia)) throw new Error(`La restauración quedó incompleta: ${total} de ${contar(copia)} registros. Ejecútala otra vez.`);
-		console.log(`Listo. Se restauraron ${total} registros de la copia del ${copia.fecha}.`);
+		console.log(`Listo. Se restauraron ${total} registros de la copia del ${fecha}.`);
 	}
 	//#endregion
 	exports.activar = activar;

@@ -11,7 +11,8 @@ const pago = (id, extra) => ({ id, clienteId: 'ana', vehiculoId: 'ABC123', puest
 const datos = (extra = {}) => ({
   puestos: [{ id: '1', numero: 1, contratoId: 'c1' }], clientes: [{ id: 'ana', nombre: 'Ana <Ruiz>', telefono: '300' }],
   vehiculos: [{ id: 'ABC123', tipo: 'auto', color: 'rojo' }], contratos: [contrato('c1', { cuotasPagadas: { 1: 'p1' } })],
-  pagos: [], gastos: [], deudas: [], abonos: [], camaras: [{ id: 'k1', nombre: 'Entrada', puestos: [1, 2] }], ...extra,
+  pagos: [], gastos: [], deudas: [], abonos: [], camaras: [{ id: 'k1', nombre: 'Entrada', puestos: [1, 2] }],
+  ajustes: [], accesos: [], invitaciones: [], retiros: [], registros: [], ...extra,
 });
 
 describe('resumen semanal', () => {
@@ -59,6 +60,24 @@ describe('resumen semanal', () => {
     const html = correoHtml(calcularResumen(datos(), LUNES), { enlaceCarpeta: 'x' });
     expect(html).toContain('Ana &#60;Ruiz&#62;');
     expect(html).not.toContain('<Ruiz>');
+  });
+
+  it('muestra retiros pedidos, registros por aceptar y el precio que viene', () => {
+    const tarifa = { desde: '2026-04-01', auto: { mes: 75000, dia: 1 }, camioneta: { mes: 85000, dia: 1 } };
+    const d = datos({
+      contratos: [contrato('c1', { precios: [{ desde: '2026-01-10', valor: 70000 }, { desde: '2026-04-01', valor: 75000 }] }), contrato('c2')],
+      retiros: [{ id: 'c1', estado: 'pedido', fecha: '2026-03-20' }, { id: 'c2', estado: 'cancelado', fecha: '2026-03-20' }],
+      registros: [{ id: 'r1', estado: 'lleno', puesto: 7, pago: 'nequi', datos: { nombre: 'Luz', placa: 'XYZ987' } }, { id: 'r2', estado: 'abierto', puesto: 8 }],
+      ajustes: [{ id: 'tarifas', cambios: [tarifa] }],
+    });
+    const html = correoHtml(calcularResumen(d, LUNES));
+    expect(html).toContain('Puesto 1. Pidió retirarse el 20 de mar');
+    expect(html.match(/Pidió retirarse/g)).toHaveLength(1);
+    expect(html).toContain('Se registró para el puesto 7. Falta aceptarlo y confirmar su pago (nequi)');
+    expect(html).toContain('$75.000 al mes');
+    const fila = hojasExcel(d, LUNES)[0][1][1];
+    expect(fila).toContain(70000);
+    expect(fila).toContain('$75.000 desde el 01/04/2026');
   });
 
   it('funciona con la base vacía', () => {
