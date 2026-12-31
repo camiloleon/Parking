@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banknote, Download, History, LogOut } from 'lucide-react';
+import { Banknote, Download, History, LogOut, MessageCircle } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import Encabezado from '../components/Encabezado';
 import { useGuardar } from '../components/useGuardar';
@@ -36,7 +36,10 @@ export default function Mas() {
       <Encabezado titulo="Más" detalle="Copias y cuenta" />
       <div className="contenido -mt-10">
         <div className="tarjeta max-w-2xl divide-y divide-linea">
-          <DatosDePago />
+          <AjusteDeTexto id="cobro" icono={<Banknote size={22} />} titulo="Datos para pagar" campo="Cuenta o llave"
+            texto="Se agregan a los recordatorios de WhatsApp y los ven los clientes con acceso, para que sepan a dónde pagar." ayuda="Por ejemplo: Nequi 300 000 0000, a nombre de Ana Ruiz" />
+          <AjusteDeTexto id="contacto" icono={<MessageCircle size={22} />} titulo="WhatsApp del parqueadero" campo="Celular"
+            texto="Un cliente que pide el retiro puede avisar a este número. Lo ven los clientes con acceso." ayuda="Por ejemplo: 300 000 0000" tipo="tel" />
           <Ajuste icono={<Download size={22} />} titulo="Copia de seguridad"
             texto="Descarga clientes, carros, contratos, pagos, gastos y deudas en un archivo. Tiene datos personales: guárdalo en un lugar privado.">
             <button className="boton boton-principal" onClick={() => descargar(`parqueadero-${hoy}.json`, { fecha: hoy, version: 1, ...datos })}>Descargar copia</button>
@@ -56,17 +59,17 @@ export default function Mas() {
   );
 }
 
-function DatosDePago() {
+function AjusteDeTexto({ id, icono, titulo, texto: explicacion, campo, ayuda, tipo = 'text' }) {
   const { datos, repo } = useDatos();
-  const guardado = datos.ajustes.find(a => a.id === 'cobro')?.texto || '';
+  const guardado = datos.ajustes.find(a => a.id === id)?.texto || '';
   const [visto, setVisto] = useState(guardado);
   const [texto, setTexto] = useState(guardado);
   const { guardando, error, guardar } = useGuardar();
   return (
-    <Ajuste icono={<Banknote size={22} />} titulo="Datos para pagar" texto="Se agregan a los recordatorios de WhatsApp, para que el cliente sepa a dónde pagar.">
-      <form className="w-full flex flex-col items-start gap-3" onSubmit={e => { e.preventDefault(); guardar(() => repo.guardarDatosDePago(texto, visto), () => setVisto(texto)); }}>
-        <Campo titulo="Cuenta o llave" ayuda="Por ejemplo: Nequi 300 000 0000, a nombre de Ana Ruiz">
-          <input className="campo" maxLength={200} autoComplete="off" value={texto} onChange={e => setTexto(e.target.value)} />
+    <Ajuste icono={icono} titulo={titulo} texto={explicacion}>
+      <form className="w-full flex flex-col items-start gap-3" onSubmit={e => { e.preventDefault(); guardar(() => repo.guardarAjuste(id, texto, visto), () => setVisto(texto)); }}>
+        <Campo titulo={campo} ayuda={ayuda}>
+          <input type={tipo} className="campo" maxLength={200} autoComplete="off" value={texto} onChange={e => setTexto(e.target.value)} />
         </Campo>
         <MensajeError>{error}</MensajeError>
         <button disabled={guardando || texto === visto} className="boton boton-secundario">{guardando ? 'Guardando…' : visto && texto === visto ? 'Guardado' : 'Guardar'}</button>

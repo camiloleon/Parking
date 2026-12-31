@@ -63,7 +63,7 @@ export default function FormularioSalida({ contrato, cliente, onListo }) {
           <span className="block text-sm text-suave">En Canny Cam, deja de compartírsela. Si tenía la clave, cámbiala: afecta a todos los que usan esa cámara.</span>
         </Casilla>
       ))}
-      <Campo titulo="Nota (opcional)">
+      <Campo titulo="Nota (opcional)" ayuda="No escribas aquí nada que el cliente no deba saber: queda en su contrato.">
         <input className="campo" value={d.nota} onChange={e => setD(x => ({ ...x, nota: e.target.value }))} />
       </Campo>
       {pendiente && <p>Queda pendiente: {pendiente}. Lo verás en la pantalla de Puestos hasta que lo completes.</p>}

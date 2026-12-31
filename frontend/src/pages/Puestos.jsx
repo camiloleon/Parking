@@ -9,7 +9,7 @@ import Patio from '../components/Patio';
 import { useGuardar } from '../components/useGuardar';
 import { Etiqueta, Hoja, Icono, Lista, MensajeError, Placa, Tarjeta, Vacio } from '../components/ui';
 import { useDatos } from '../datos/contexto';
-import { buscar, fechaCorta, camarasPorQuitar, formatoPesos, llavesPorDevolver, porVencer, resumenFinanciero, saldoDe, textoPuestos } from '../datos/dominio';
+import { buscar, fechaCorta, camarasPorQuitar, formatoPesos, llavesPorDevolver, porVencer, resumenFinanciero, retiroPedido, saldoDe, textoPuestos } from '../datos/dominio';
 
 const VISIBLES = 4;
 const hoyEnPalabras = () => new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -96,6 +96,12 @@ function Pendientes({ datos, puestos, onAbrir }) {
   const clientes = new Map(datos.clientes.map(c => [c.id, c]));
   const ocupados = puestos.filter(p => p.contrato);
   const asuntos = [
+    ...ocupados.map(p => ({ p, retiro: retiroPedido(p.contrato, datos.retiros) })).filter(x => x.retiro)
+      .sort((a, b) => a.retiro.fecha.localeCompare(b.retiro.fecha))
+      .map(({ p, retiro }) => ({
+        id: `retiro-${p.contrato.id}`, placa: p.contrato.vehiculoId, titulo: `${p.cliente?.nombre} pidió retirarse`, tono: 'aviso', etiqueta: 'Retiro',
+        detalle: `Puesto ${p.numero}, el ${fechaCorta(retiro.fecha)}${p.contrato.entrega?.llaves ? `. Tiene ${p.contrato.entrega.llaves === 1 ? 'una llave' : `${p.contrato.entrega.llaves} llaves`}` : ''}`, abrir: () => onAbrir(p.numero),
+      })),
     ...ocupados.filter(p => p.saldo.vencidas.length)
       .sort((a, b) => a.saldo.vencidas[0].vence.localeCompare(b.saldo.vencidas[0].vence))
       .map(p => ({

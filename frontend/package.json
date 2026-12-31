@@ -11,7 +11,7 @@
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
     "test": "vitest run pruebas/dominio.test.js",
-    "test:bd": "cd .. && npx -y firebase-tools@15 emulators:exec --only firestore --project demo-parking \"cd frontend && vitest run pruebas/repositorio.test.js\"",
+    "test:bd": "cd .. && npx -y firebase-tools@15 emulators:exec --only firestore --project demo-parking \"cd frontend && vitest run pruebas/repositorio.test.js pruebas/clientes.test.js\"",
     "dev:local": "vite --mode emulador",
     "demo": "vite --mode demo --open /demo.html",
     "build:demo": "vite build --mode demo"

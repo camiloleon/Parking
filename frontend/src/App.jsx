@@ -1,7 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Enrutador } from './enrutador';
 import Marco from './components/Marco';
-import AccesoCliente from './pages/AccesoCliente';
 import Camaras from './pages/Camaras';
 import Cobros from './pages/Cobros';
 import Cuentas from './pages/Cuentas';
@@ -13,7 +12,6 @@ export default function App() {
   return (
     <Enrutador>
       <Routes>
-        <Route path="/acceso" element={<AccesoCliente />} />
         <Route element={<RutaAdmin><Marco /></RutaAdmin>}>
           <Route path="/" element={<Puestos />} />
           <Route path="/cobros" element={<Cobros />} />

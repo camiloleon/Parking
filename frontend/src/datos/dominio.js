@@ -3,6 +3,7 @@
 
 export const NOMBRE = 'Parking San Joseph';
 export const TOTAL_PUESTOS = 20;
+export const DIAS_INVITACION = 7;
 
 export const TARIFAS = {
   auto:      { mes: 70000, dia: 10000 },
@@ -183,6 +184,25 @@ export function llavesPorDevolver({ estado, entrega, devolucion }) {
   if (estado !== 'terminado') return 0;
   return Math.max(0, (entrega?.llaves || 0) - (devolucion?.llaves || 0));
 }
+
+// ─── Retiros ─────────────────────────────────────────────────────────────────
+// El pedido vale mientras el contrato siga activo: registrar la salida lo cierra.
+export function retiroPedido(contrato, retiros) {
+  if (contrato.estado !== 'activo') return null;
+  return retiros.find(r => r.id === contrato.id && r.estado === 'pedido') || null;
+}
+
+// Lo que deberá el cliente el día en que se vaya, si no paga nada más.
+export const saldoAlSalir = (contrato, fecha, hoy = fechaLocal()) => saldoDe({ ...contrato, fechaFin: fecha }, fecha > hoy ? fecha : hoy);
+
+export const ultimaFechaDeRetiro = (hoy = fechaLocal()) => sumarMeses(hoy, 3);
+
+export function mensajeDeRetiro({ nombre, contrato, fecha }, hoy = fechaLocal()) {
+  const llaves = contrato.entrega?.llaves || 0;
+  return `Hola, soy ${nombre}. Voy a entregar el puesto ${contrato.puesto}, placa ${formatoPlaca(contrato.vehiculoId)}, el ${fechaCorta(fecha, hoy)}.${llaves ? ` ¿A quién le entrego ${llaves === 1 ? 'la llave' : `las ${llaves} llaves`}?` : ''}`;
+}
+
+export const mensajeDeInvitacion = (nombre, enlace) => `Hola ${nombre || ''}, desde este enlace puedes ver tu puesto y tu estado de cuenta en ${NOMBRE}. Entra con tu cuenta de Google: ${enlace} Sirve una sola vez y vence en ${DIAS_INVITACION} días.`;
 
 // Una cámara ve varios puestos, y el contrato guarda cuáles se le compartieron
 // al cliente. Sobran todas si ya salió, o las que no ven su puesto actual.

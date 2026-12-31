@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ArrowLeftRight, Cctv, KeyRound, LogOut, MessageCircle, Pencil, Phone } from 'lucide-react';
 import { useDatos } from '../datos/contexto';
-import { camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, fechaCorta, formatoPesos, mensajeDeCobro, precioActual, textoPuestos } from '../datos/dominio';
+import { camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, fechaCorta, formatoPesos, mensajeDeCobro, precioActual, retiroPedido, textoPuestos } from '../datos/dominio';
+import AccesoCliente from './AccesoCliente';
 import Carro from './Carro';
 import FormularioCobro from './FormularioCobro';
 import FormularioContrato from './FormularioContrato';
@@ -104,6 +105,8 @@ function Ficha({ puesto, onVer }) {
         {saldo.total > 0 && <button onClick={() => onVer('cobrar')} className="boton boton-principal">Cobrar</button>}
       </section>
 
+      <AvisoRetiro contrato={contrato} nombre={cliente?.nombre} onSalida={() => onVer('salida')} />
+
       {deudaVieja > 0 && <p className="bg-alerta-claro rounded-2xl p-4"><strong className="text-alerta">Además debe {formatoPesos(deudaVieja)} de un contrato anterior.</strong> Se cobra en la sección Cobros.</p>}
 
       {telefono && (
@@ -139,7 +142,23 @@ function Ficha({ puesto, onVer }) {
           ))}
         </ul>
       </div>
+      <AccesoCliente cliente={cliente} />
     </>
+  );
+}
+
+function AvisoRetiro({ contrato, nombre, onSalida }) {
+  const { datos, repo } = useDatos();
+  const { guardando, error, guardar } = useGuardar();
+  const pedido = retiroPedido(contrato, datos.retiros);
+  if (!pedido) return null;
+  return (
+    <section className="bg-aviso-claro rounded-2xl p-4 flex flex-col gap-3">
+      <p><strong>{nombre} pidió retirarse el {fechaCorta(pedido.fecha)}.</strong> Registra la salida cuando se haya ido{contrato.entrega?.llaves ? ` y recibas ${contrato.entrega.llaves === 1 ? 'la llave' : 'las llaves'}` : ''}.</p>
+      <MensajeError>{error}</MensajeError>
+      <button className="boton boton-principal" onClick={onSalida}>Registrar salida</button>
+      <button disabled={guardando} className="boton boton-secundario" onClick={() => guardar(() => repo.descartarRetiro(contrato.id, pedido.fecha))}>Se queda: descartar el pedido</button>
+    </section>
   );
 }
 

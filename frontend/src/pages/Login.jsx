@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
+import { useMatch, useNavigate } from 'react-router-dom';
 import { auth, db } from '../firebase';
 import Aviso from '../components/Aviso';
+import { useGuardar } from '../components/useGuardar';
 import { MensajeError } from '../components/ui';
 import { NOMBRE } from '../datos/dominio';
+import ProveedorCliente from '../datos/ProveedorCliente';
 import ProveedorDatos from '../datos/ProveedorDatos';
+import { RAIZ } from '../datos/repositorio';
+import { crearRepositorioCliente } from '../datos/repositorioCliente';
 
 const SIN_ACTIVAR = 'El ingreso con Google todavía no está activado en Firebase.';
 const ERRORES = {
@@ -17,9 +22,18 @@ const ERRORES = {
   'auth/popup-closed-by-user': 'La ventana de Google se cerró antes de terminar el ingreso.',
 };
 
-// Solo muestra el panel a una cuenta registrada como administradora. Las reglas
-// de Firestore exigen lo mismo, así que saltarse esta pantalla no da acceso.
-export default function RutaAdmin({ children }) {
+// Un administrador ve el panel; un cliente invitado, solo su cuenta.
+async function leerPermiso(correo) {
+  if ((await getDoc(doc(db, 'admins', correo))).exists()) return { estado: 'admin' };
+  const acceso = (await getDoc(doc(db, `${RAIZ}/accesos/${correo}`))).data();
+  return acceso?.activo ? { estado: 'cliente', clienteId: acceso.clienteId } : { estado: 'sin-permiso' };
+}
+
+// Decide qué ve cada cuenta. Las reglas de Firestore exigen lo mismo, así que
+// saltarse esta pantalla no da acceso.
+export default function RutaPrivada({ children }) {
+  const invitacion = useMatch('/invitacion/:codigo')?.params.codigo;
+  const navegar = useNavigate();
   const [sesion, setSesion] = useState({ estado: 'cargando' });
   const [error, setError] = useState('');
   const [espera, setEspera] = useState(''); // '' | 'abierta' | 'demorada'
@@ -31,14 +45,15 @@ export default function RutaAdmin({ children }) {
       vigente = usuario;
       if (!usuario) return setSesion({ estado: 'fuera' });
       setSesion({ estado: 'cargando' });
-      let estado;
+      const correo = usuario.email.toLowerCase();
+      let permiso;
       try {
-        estado = (await getDoc(doc(db, 'admins', usuario.email.toLowerCase()))).exists() ? 'admin' : 'sin-permiso';
+        permiso = await leerPermiso(correo);
       } catch (e) {
         console.error(e);
-        estado = e.code === 'permission-denied' ? 'sin-permiso' : 'sin-conexion';
+        permiso = { estado: e.code === 'permission-denied' ? 'sin-permiso' : 'sin-conexion' };
       }
-      if (vigente === usuario) setSesion({ estado, uid: usuario.uid, correo: usuario.email.toLowerCase() });
+      if (vigente === usuario) setSesion({ ...permiso, uid: usuario.uid, correo });
     });
     return () => { vigente = null; cancelar(); };
   }, []);
@@ -65,6 +80,22 @@ export default function RutaAdmin({ children }) {
   }
 
   if (sesion.estado === 'cargando') return <Aviso titulo="Cargando…" />;
+  const irAlInicio = () => navegar('/', { replace: true });
+  if (invitacion && sesion.estado === 'admin') {
+    return (
+      <Aviso titulo="Este enlace es para un cliente" texto="Entraste con una cuenta de administrador, así que la invitación no se usó. Envíasela al cliente.">
+        <button onClick={irAlInicio} className="boton boton-principal">Ir a Puestos</button>
+      </Aviso>
+    );
+  }
+  if (invitacion && ['cliente', 'sin-permiso'].includes(sesion.estado)) {
+    return <AceptarInvitacion codigo={invitacion} sesion={sesion} onAceptada={async () => {
+      const permiso = await leerPermiso(sesion.correo);
+      setSesion(s => ({ ...s, ...permiso }));
+      irAlInicio();
+    }} />;
+  }
+  if (sesion.estado === 'cliente') return <ProveedorCliente key={`${sesion.uid}-${sesion.clienteId}`} {...sesion} />;
   if (sesion.estado === 'admin') return <ProveedorDatos key={sesion.uid} uid={sesion.uid}>{children}</ProveedorDatos>;
   if (sesion.estado === 'sin-conexion') {
     return (
@@ -75,7 +106,8 @@ export default function RutaAdmin({ children }) {
   }
   if (sesion.estado === 'sin-permiso') {
     return (
-      <Aviso titulo="Esta cuenta no tiene acceso" texto="Para autorizarla, crea en Firebase un documento en la colección admins. El ID del documento debe ser este correo:">
+      <Aviso titulo="Esta cuenta no tiene acceso" texto="Si alquilas un puesto, abre el enlace de la invitación que te envió el administrador, o pídele una nueva.">
+        <p className="text-suave">Si administras el parqueadero, crea en Firebase un documento en la colección admins. El ID del documento debe ser este correo:</p>
         <code className="break-all bg-piso rounded-lg p-3 select-all">{sesion.correo}</code>
         <button onClick={() => window.location.reload()} className="boton boton-principal">Ya la autoricé</button>
         <button onClick={() => signOut(auth)} className="boton boton-secundario">Usar otra cuenta</button>
@@ -83,7 +115,7 @@ export default function RutaAdmin({ children }) {
     );
   }
   return (
-    <Aviso titulo={NOMBRE} texto="Entra con la cuenta de Google autorizada para administrar el parqueadero.">
+    <Aviso titulo={NOMBRE} texto={invitacion ? 'Te invitaron a ver tu puesto y tu estado de cuenta. Entra con tu cuenta de Google.' : 'Entra con tu cuenta de Google.'}>
       <button onClick={entrar} className="boton boton-principal">Ingresar con Google</button>
       {espera && (
         <p role="status">
@@ -93,6 +125,23 @@ export default function RutaAdmin({ children }) {
         </p>
       )}
       <MensajeError>{error}</MensajeError>
+    </Aviso>
+  );
+}
+
+// Se acepta con un botón, para poder cambiar de cuenta antes de gastarla.
+function AceptarInvitacion({ codigo, sesion, onAceptada }) {
+  const { guardando, error, guardar } = useGuardar();
+  const aceptar = () => guardar(async () => {
+    await crearRepositorioCliente(db, sesion).aceptarInvitacion(codigo);
+    await onAceptada();
+  });
+  return (
+    <Aviso titulo="Ver mi puesto" texto="Desde ahora verás tu puesto y tu estado de cuenta con esta cuenta de Google:">
+      <p className="font-semibold break-all bg-piso rounded-lg p-3">{sesion.correo}</p>
+      <MensajeError>{error}</MensajeError>
+      <button disabled={guardando} onClick={aceptar} className="boton boton-principal">{guardando ? 'Abriendo…' : 'Continuar'}</button>
+      <button onClick={() => signOut(auth)} className="boton boton-secundario">Usar otra cuenta</button>
     </Aviso>
   );
 }

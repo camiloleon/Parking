@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   armarPuestos, avisoDeInicio, buscar, camarasPorQuitar, cuotasDe, deudaAnterior, enlaceWhatsApp, estadoDeuda, fechaLocal, formatoPlaca, normalizarPlaca,
-  llavesPorDevolver, mensajeDeCobro, porVencer, preciosAlEditar, rangoPuestos, resumenFinanciero, resumenMes, textoPuestos, saldoDe, sumarDias, sumarMeses,
+  llavesPorDevolver, mensajeDeCobro, porVencer, preciosAlEditar, rangoPuestos, resumenFinanciero, resumenMes, textoPuestos, saldoDe, sumarDias, sumarMeses, mensajeDeRetiro, retiroPedido, saldoAlSalir,
 } from '../src/datos/dominio';
 
 const contrato = (extra = {}) => ({
@@ -179,4 +179,25 @@ it('la deuda de un contrato terminado sigue a la persona, no a quien compre el c
   expect(deudaAnterior(datos, { clienteId: 'x' }, '2026-05-01')).toBe(70000);
   expect(deudaAnterior(datos, { clienteId: 'y', vehiculoId: 'ABC123', nombre: 'ana ruíz' }, '2026-05-01')).toBe(70000);
   expect(deudaAnterior(datos, { clienteId: 'y', vehiculoId: 'ABC123', nombre: 'Luis' }, '2026-05-01')).toBe(0);
+});
+
+describe('retiro pedido por el cliente', () => {
+  const contrato = { id: 'c1', estado: 'activo', puesto: 4, vehiculoId: 'ABC123', fechaInicio: '2026-01-10', fechaFin: null, duracion: 'mes', precios: [{ desde: '2026-01-10', valor: 70000 }], cuotasPagadas: { 1: 'p1', 2: 'p2' }, entrega: { llaves: 1 } };
+
+  it('lo que deberá incluye las cuotas que empiecen antes del día de salida', () => {
+    expect(saldoAlSalir(contrato, '2026-03-20', '2026-03-15').total).toBe(70000);
+    expect(saldoAlSalir(contrato, '2026-04-10', '2026-03-15').total).toBe(70000);
+    expect(saldoAlSalir(contrato, '2026-04-11', '2026-03-15').total).toBe(140000);
+  });
+
+  it('deja de estar pendiente si se cancela o si el contrato termina', () => {
+    const pedido = { id: 'c1', estado: 'pedido', fecha: '2026-03-20' };
+    expect(retiroPedido(contrato, [pedido])).toBe(pedido);
+    expect(retiroPedido(contrato, [{ ...pedido, estado: 'cancelado' }])).toBe(null);
+    expect(retiroPedido({ ...contrato, estado: 'terminado' }, [pedido])).toBe(null);
+  });
+
+  it('el aviso por WhatsApp pregunta por la llave', () => {
+    expect(mensajeDeRetiro({ nombre: 'Ana', contrato, fecha: '2026-03-20' }, '2026-03-15')).toBe('Hola, soy Ana. Voy a entregar el puesto 4, placa ABC 123, el 20 de mar. ¿A quién le entrego la llave?');
+  });
 });

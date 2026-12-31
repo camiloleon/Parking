@@ -5,15 +5,15 @@ import {
   collection, deleteField, doc, getDocs, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 import {
-  TOTAL_PUESTOS, cuotasDe, fechaLocal, inicioPosible, normalizarCedula, normalizarPlaca, precioActual, preciosAlEditar, primeraFechaAnotable,
+  DIAS_INVITACION, TOTAL_PUESTOS, cuotasDe, enlaceWhatsApp, fechaLocal, inicioPosible, normalizarCedula, normalizarPlaca, precioActual, preciosAlEditar, primeraFechaAnotable,
 } from './dominio';
 
 export const RAIZ = 'parqueaderos/san-joseph';
-export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos', 'camaras', 'ajustes'];
+export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos', 'camaras', 'ajustes', 'accesos', 'invitaciones', 'retiros'];
 
 // Error con un mensaje pensado para mostrarse en pantalla.
 export class ErrorDeNegocio extends Error {}
-const exigir = (condicion, mensaje) => { if (!condicion) throw new ErrorDeNegocio(mensaje); };
+export const exigir = (condicion, mensaje) => { if (!condicion) throw new ErrorDeNegocio(mensaje); };
 const esFecha = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '');
 
 function exigirFechaDeMovimiento(fecha, hoy, que) {
@@ -69,6 +69,19 @@ function yaGuardado(s, datos) {
   exigir(iguales(s.data(), datos),
     'Este registro ya quedó guardado con los datos anteriores. Ciérralo y revísalo en Movimientos.');
   return true;
+}
+
+// 128 bits al azar: no se puede adivinar.
+const codigoSecreto = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+// Hay un solo documento de retiro por contrato, con lo último que se pidió.
+export async function cambiarRetiro(db, uid, contratoId, cambio) {
+  await runTransaction(db, async tx => {
+    const c = (await tx.get(doc(db, `${RAIZ}/contratos/${contratoId}`))).data();
+    exigir(c?.estado === 'activo', 'Este contrato ya terminó.');
+    const r = doc(db, `${RAIZ}/retiros/${contratoId}`);
+    tx.set(r, { clienteId: c.clienteId, ...cambio, actualizadoEn: serverTimestamp(), actualizadoPor: uid });
+  });
 }
 
 export function crearRepositorio(db, uid) {
@@ -392,11 +405,13 @@ export function crearRepositorio(db, uid) {
     return r.id;
   }
 
-  // Cómo pueden pagar los clientes (cuenta, llave). Va en los recordatorios.
-  async function guardarDatosDePago(texto, visto) {
+  // `cobro`: cómo pueden pagar los clientes (cuenta, llave). `contacto`: el
+  // celular al que un cliente avisa que se retira.
+  async function guardarAjuste(id, texto, visto) {
     const datos = { texto: (texto || '').trim() };
-    exigir(datos.texto.length <= 200, 'Escribe los datos para pagar en menos de 200 letras.');
-    const r = ref('ajustes', 'cobro');
+    exigir(datos.texto.length <= 200, 'Escríbelo en menos de 200 letras.');
+    exigir(id !== 'contacto' || !datos.texto || enlaceWhatsApp(datos.texto, ''), 'Escribe un celular de 10 dígitos.');
+    const r = ref('ajustes', id);
     await runTransaction(db, async tx => {
       const actual = (await tx.get(r)).data()?.texto || '';
       if (actual === datos.texto) return;
@@ -405,10 +420,43 @@ export function crearRepositorio(db, uid) {
     });
   }
 
+  // Una invitación nueva reemplaza las que el cliente no haya usado.
+  async function invitarCliente(clienteId, ahora = Date.now()) {
+    const codigo = codigoSecreto();
+    const previas = await getDocs(query(col('invitaciones'), where('clienteId', '==', clienteId)));
+    await runTransaction(db, async tx => {
+      exigir((await tx.get(ref('clientes', clienteId))).exists(), 'Ese cliente no existe.');
+      const abiertas = [];
+      for (const d of previas.docs) if ((await tx.get(d.ref)).data().estado === 'abierta') abiertas.push(d.ref);
+      abiertas.forEach(r => tx.update(r, { estado: 'anulada', ...cambiado() }));
+      tx.set(ref('invitaciones', codigo), { clienteId, estado: 'abierta', venceEn: ahora + DIAS_INVITACION * 86400000, ...creado() });
+    });
+    return codigo;
+  }
+
+  // Cierra la entrada de todas las cuentas del cliente y sus invitaciones.
+  async function quitarAcceso(clienteId) {
+    const [cuentas, invitaciones] = await Promise.all(['accesos', 'invitaciones']
+      .map(c => getDocs(query(col(c), where('clienteId', '==', clienteId)))));
+    await runTransaction(db, async tx => {
+      const cambios = [];
+      for (const d of cuentas.docs) {
+        const a = (await tx.get(d.ref)).data();
+        if (a.activo && a.clienteId === clienteId) cambios.push([d.ref, { activo: false }]);
+      }
+      for (const d of invitaciones.docs) if ((await tx.get(d.ref)).data().estado === 'abierta') cambios.push([d.ref, { estado: 'anulada' }]);
+      cambios.forEach(([r, cambio]) => tx.update(r, { ...cambio, ...cambiado() }));
+    });
+  }
+
+  // El cliente pidió retirarse y al final se queda.
+  const descartarRetiro = (contratoId, fecha) => cambiarRetiro(db, uid, contratoId, { fecha, estado: 'cancelado' });
+
   return {
+    invitarCliente, quitarAcceso, descartarRetiro,
     ocuparPuesto, editarContrato, moverContrato, terminarContrato, deshacerSalida, actualizarDevolucion,
     marcarCamara,
     registrarPagos, anularPago, registrarGasto, anularGasto,
-    guardarDeuda, registrarAbono, anularAbono, guardarCamara, guardarDatosDePago,
+    guardarDeuda, registrarAbono, anularAbono, guardarCamara, guardarAjuste,
   };
 }

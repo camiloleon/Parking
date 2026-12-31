@@ -280,9 +280,9 @@ describe('salidas, precios y fechas', () => {
   });
 
   it('los datos para pagar se guardan sin pisar los de otra persona', async () => {
-    await repo.guardarDatosDePago('Nequi 300', '');
+    await repo.guardarAjuste('cobro', 'Nequi 300', '');
     expect(await leer('ajustes', 'cobro')).toMatchObject({ texto: 'Nequi 300' });
-    await expect(repo.guardarDatosDePago('Otra', '')).rejects.toThrow('Otra persona');
+    await expect(repo.guardarAjuste('cobro', 'Otra', '')).rejects.toThrow('Otra persona');
     await assertFails(setDoc(doc(db, `${RAIZ}/ajustes/otro`), { texto: 'x' }));
   });
 });

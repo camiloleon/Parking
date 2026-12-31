@@ -12,6 +12,49 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
     }
 
+    // Cliente = cuenta con un documento activo en `accesos`, que apunta a su
+    // registro en `clientes`. Solo se crea con una invitación de un administrador.
+    function correo() {
+      return request.auth.token.email.lower();
+    }
+    function base(ruta) {
+      return path('/databases/' + database + '/documents/parqueaderos/san-joseph/' + ruta);
+    }
+    function miAcceso() {
+      return get(base('accesos/' + correo())).data;
+    }
+    function esSuyo(clienteId) {
+      return correoVerificado() && miAcceso().activo == true && miAcceso().clienteId == clienteId;
+    }
+
+    // La invitación sirve una vez, para una sola cuenta y hasta que venza.
+    function invitacionAbierta(invitacion) {
+      return invitacion.estado == 'abierta' && request.time.toMillis() < invitacion.venceEn;
+    }
+    function aceptaInvitacion(d) {
+      return d.keys().hasOnly(['clienteId', 'activo', 'invitacion', 'actualizadoEn', 'actualizadoPor'])
+        && d.activo == true
+        && d.actualizadoEn == request.time
+        && d.actualizadoPor == request.auth.uid
+        && d.invitacion.matches('^[0-9a-f]{32}$')
+        && invitacionAbierta(get(base('invitaciones/' + d.invitacion)).data)
+        && get(base('invitaciones/' + d.invitacion)).data.clienteId == d.clienteId
+        && getAfter(base('invitaciones/' + d.invitacion)).data.estado == 'usada'
+        && getAfter(base('invitaciones/' + d.invitacion)).data.usadaPor == correo();
+    }
+
+    // Pedir el retiro no termina el contrato: eso lo hace un administrador.
+    function retiroValido(id, d) {
+      let contrato = get(base('contratos/' + id)).data;
+      return d.keys().hasOnly(['clienteId', 'fecha', 'estado', 'actualizadoEn', 'actualizadoPor'])
+        && d.clienteId == contrato.clienteId
+        && contrato.estado == 'activo'
+        && d.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.estado in ['pedido', 'cancelado']
+        && d.actualizadoEn == request.time
+        && d.actualizadoPor == request.auth.uid;
+    }
+
     function soloAnula() {
       return resource.data.anulado == false
         && request.resource.data.anulado == true
@@ -47,12 +90,15 @@ service cloud.firestore {
         allow create, update: if esAdmin() && id.matches('^([1-9]|1[0-9]|20)$');
       }
       match /clientes/{id} {
+        allow get: if esSuyo(id);
         allow create, update: if esAdmin() && request.resource.data.nombre.size() > 0;
       }
       match /vehiculos/{placa} {
+        allow read: if esSuyo(resource.data.clienteId);
         allow create, update: if esAdmin() && request.resource.data.placa == placa;
       }
       match /contratos/{id} {
+        allow read: if esSuyo(resource.data.clienteId);
         allow create: if esAdmin() && request.resource.data.estado == 'activo';
         // Un contrato terminado conserva su estado y sus fechas, salvo que se
         // deshaga la salida y vuelva a ocupar su mismo puesto.
@@ -69,11 +115,42 @@ service cloud.firestore {
                   && contratoDelPuesto(getAfter(rutaPuesto(resource.data.puesto))) == id));
       }
       match /ajustes/{id} {
-        allow create, update: if esAdmin() && id == 'cobro'
+        // Cómo pagar y a quién escribirle: lo ve cualquier cliente con acceso.
+        allow get: if correoVerificado() && miAcceso().activo == true;
+        allow create, update: if esAdmin() && id in ['cobro', 'contacto']
           && request.resource.data.texto is string
           && request.resource.data.texto.size() <= 200;
       }
+      match /accesos/{cuenta} {
+        allow get: if correoVerificado() && cuenta == correo();
+        allow create: if correoVerificado() && cuenta == correo() && aceptaInvitacion(request.resource.data);
+        // Una cuenta activa no cambia de cliente. Un administrador solo la desactiva.
+        allow update: if (correoVerificado() && cuenta == correo() && aceptaInvitacion(request.resource.data)
+                && (resource.data.activo == false || resource.data.clienteId == request.resource.data.clienteId))
+          || (esAdmin() && request.resource.data.activo == false
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activo', 'actualizadoEn', 'actualizadoPor']));
+      }
+      match /invitaciones/{codigo} {
+        // Quien tiene el código puede abrirla; nadie más que un administrador las lista.
+        allow get: if correoVerificado();
+        allow create: if esAdmin()
+          && codigo.matches('^[0-9a-f]{32}$')
+          && request.resource.data.estado == 'abierta'
+          && request.resource.data.clienteId is string
+          && request.resource.data.venceEn is number;
+        allow update: if (esAdmin() && resource.data.estado == 'abierta' && request.resource.data.estado == 'anulada'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'actualizadoEn', 'actualizadoPor']))
+          || (correoVerificado() && invitacionAbierta(resource.data)
+                && request.resource.data.estado == 'usada' && request.resource.data.usadaPor == correo()
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'usadaPor'])
+                && getAfter(base('accesos/' + correo())).data.invitacion == codigo);
+      }
+      match /retiros/{id} {
+        allow read: if esSuyo(resource.data.clienteId);
+        allow create, update: if (esAdmin() || esSuyo(request.resource.data.clienteId)) && retiroValido(id, request.resource.data);
+      }
       match /pagos/{id} {
+        allow read: if esSuyo(resource.data.clienteId) && resource.data.anulado == false;
         allow create: if esAdmin() && dineroValido();
         allow update: if esAdmin() && soloAnula();
       }

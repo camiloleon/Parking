@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useDatos } from '../datos/contexto';
 import { fechaCorta, formatoPesos, formatoPlaca, saldoDe } from '../datos/dominio';
+import AccesoCliente from './AccesoCliente';
 import FormularioCobro from './FormularioCobro';
 import { useGuardar } from './useGuardar';
 import { Hoja, MensajeError } from './ui';
@@ -37,6 +38,7 @@ export default function HojaSalida({ contratoId, onCerrar }) {
         ? <><p className="text-alerta font-semibold">Quedó debiendo {formatoPesos(debe)}.</p><button className="boton boton-principal" onClick={() => setVista('cobrar')}>Cobrar</button></>
         : <p className="text-bien font-semibold">No debe nada.</p>}
       <button className="boton boton-secundario" onClick={() => setVista('deshacer')}>Deshacer salida</button>
+      <AccesoCliente cliente={cliente} />
     </Hoja>
   );
 }

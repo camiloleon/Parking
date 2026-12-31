@@ -40,6 +40,7 @@ export default function FormularioContrato({ puesto, onListo }) {
   const deudaVieja = contrato ? 0 : deudaAnterior(datos, {
     clienteId: cedula && datos.clientes.find(c => c.cedula === cedula)?.id, vehiculoId: normalizarPlaca(f.placa), nombre: f.nombre,
   });
+  const tieneAcceso = !!contrato && datos.accesos.some(a => a.activo && a.clienteId === contrato.clienteId);
   const poner = campo => e => setF(x => ({ ...x, [campo]: e.target.value }));
   const conTarifa = cambio => setF(x => {
     const y = { ...x, ...cambio };
@@ -95,6 +96,9 @@ export default function FormularioContrato({ puesto, onListo }) {
           <Campo titulo="Nombre del dueño">
             <input required autoFocus={!contrato} autoComplete="off" className="campo" value={f.nombre} onChange={poner('nombre')} />
           </Campo>
+          {tieneAcceso && f.nombre.trim() !== visto.nombre && (
+            <p role="status" className="bg-aviso-claro rounded-[.8rem] px-3 py-2">Este cliente ve su cuenta en la app. Si el puesto pasa a otra persona, no cambies el nombre: registra la salida y recibe el carro de nuevo.</p>
+          )}
           <Campo titulo="Celular" ayuda="Sirve para llamar y para cobrar por WhatsApp">
             <input type="tel" autoComplete="off" className="campo" value={f.telefono} onChange={poner('telefono')} />
           </Campo>

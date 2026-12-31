@@ -1,7 +1,10 @@
 // Personas, placas y valores inventados. Las fechas se calculan desde hoy.
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { cuotasDe, fechaLocal, sumarDias, sumarMeses } from '../datos/dominio';
-import { crearRepositorio } from '../datos/repositorio';
+import { RAIZ, crearRepositorio } from '../datos/repositorio';
+import { crearRepositorioCliente } from '../datos/repositorioCliente';
+import { CLIENTE } from './firebase';
 
 // puesto, nombre, celular, placa, color, tipo, meses atrás, día de corte respecto a hoy, cuotas sin pagar
 const CLIENTES = [
@@ -30,6 +33,8 @@ function qrDeMuestra() {
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 23 23">${celdas}${ojo(0, 0)}${ojo(14, 0)}${ojo(0, 14)}</svg>`)}`;
 }
 
+const contratoDe = async id => (await getDoc(doc(db, `${RAIZ}/contratos/${id}`))).data();
+
 export async function sembrar() {
   const repo = crearRepositorio(db, 'demo');
   const hoy = fechaLocal();
@@ -48,6 +53,7 @@ export async function sembrar() {
     const fechaInicio = sumarMeses(sumarDias(hoy, corte), -meses);
     const precio = tipo === 'auto' ? 70000 : 80000;
     const id = await repo.ocuparPuesto(puesto, { nombre, telefono, placa, color, tipo, duracion: 'mes', precio, fechaInicio, llaves: 1, camaras: puesto % 3 ? camaras.filter(c => c[2].includes(puesto)).map(c => c[0]) : [] });
+    if (puesto === 8) await crearRepositorioCliente(db, { uid: CLIENTE.uid, correo: CLIENTE.email }).aceptarInvitacion(await repo.invitarCliente((await contratoDe(id)).clienteId));
     await pagar(id, { fechaInicio, duracion: 'mes', precios: [{ desde: fechaInicio, valor: precio }] }, sinPagar);
   }
   // Un cliente que salió sin devolver la llave.
@@ -59,6 +65,7 @@ export async function sembrar() {
   const mes = hoy.slice(0, 7);
   await repo.registrarGasto({ fecha: `${mes}-01`, categoria: 'servicio', descripcion: 'Recibo de la luz', monto: 86000 }, 'gasto-1');
   await repo.registrarGasto({ fecha: hoy, categoria: 'mantenimiento', descripcion: 'Pintura para las líneas', monto: 45000 }, 'gasto-2');
-  await repo.guardarDatosDePago('Nequi 300 000 0000');
+  await repo.guardarAjuste('cobro', 'Nequi 300 000 0000');
+  await repo.guardarAjuste('contacto', '300 000 0000');
   await repo.guardarDeuda(null, { nombre: 'el banco', cuota: 300000, cuotas: 20, primeraFecha: sumarMeses(`${mes}-05`, -7), pagadasAntes: 8 });
 }
