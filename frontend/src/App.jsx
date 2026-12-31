@@ -1,28 +1,26 @@
-﻿import { useState } from "react";
-import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
-import { isAutenticado } from "./store";
-import Login from "./pages/Login";
-import Dashboard from "./pages/Dashboard";
-import Finanzas from "./pages/Finanzas";
-import AccesoCliente from "./pages/AccesoCliente";
-import Migrar from "./pages/Migrar";
-
-function AdminRoute({ children }) {
-  const [auth, setAuth] = useState(() => isAutenticado());
-  if (!auth) return <Login onLogin={() => setAuth(true)} />;
-  return children;
-}
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { Enrutador } from './enrutador';
+import Marco from './components/Marco';
+import Camaras from './pages/Camaras';
+import Cobros from './pages/Cobros';
+import Cuentas from './pages/Cuentas';
+import RutaAdmin from './pages/Login';
+import Mas from './pages/Mas';
+import Puestos from './pages/Puestos';
 
 export default function App() {
   return (
-    <HashRouter>
+    <Enrutador>
       <Routes>
-        <Route path="/" element={<AdminRoute><Dashboard /></AdminRoute>} />
-        <Route path="/finanzas" element={<AdminRoute><Finanzas /></AdminRoute>} />
-        <Route path="/acceso" element={<AccesoCliente />} />
-        <Route path="/migrar" element={<Migrar />} />
-        <Route path="*" element={<Navigate to="/" />} />
+        <Route element={<RutaAdmin><Marco /></RutaAdmin>}>
+          <Route path="/" element={<Puestos />} />
+          <Route path="/cobros" element={<Cobros />} />
+          <Route path="/cuentas" element={<Cuentas />} />
+          <Route path="/camaras" element={<Camaras />} />
+          <Route path="/mas" element={<Mas />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
       </Routes>
-    </HashRouter>
+    </Enrutador>
   );
 }

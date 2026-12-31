@@ -1,10 +1,148 @@
 @import "tailwindcss";
+@import "@fontsource-variable/overpass";
+@import "@fontsource-variable/red-hat-text";
+@import "@fontsource-variable/red-hat-display";
+
+/* Azul petróleo para la casa, amarillo de placa para lo que se toca, asfalto para el patio. */
+@theme {
+  --font-sans: "Red Hat Text Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-titulo: "Red Hat Display Variable", "Red Hat Text Variable", ui-sans-serif, sans-serif;
+  --font-placa: "Overpass Variable", ui-sans-serif, sans-serif;
+  --color-piso: #eef2f3;
+  --color-hoja: #ffffff;
+  --color-tinta: #10252e;
+  --color-suave: #55676f;
+  --color-linea: #dde5e8;
+  --color-borde: #82949c;
+  --color-marca: #0e5468;
+  --color-marca-fuerte: #0a3340;
+  --color-marca-claro: #e2eef1;
+  --color-placa: #ffce1f;
+  --color-asfalto: #343c42;
+  --color-alerta: #b42a1f;
+  --color-alerta-claro: #fcebe8;
+  --color-bien: #1b6b45;
+  --color-bien-claro: #e3f3ea;
+  --color-aviso: #8a5a00;
+  --color-aviso-claro: #fff4d1;
+  --shadow-tarjeta: 0 1px 2px rgb(10 51 64 / .06), 0 8px 24px -12px rgb(10 51 64 / .18);
+}
 
 @layer base {
+  :root { color-scheme: light; }
   body {
-    background-color: #030712;
-    color: #f3f4f6;
-    font-family: ui-sans-serif, system-ui, sans-serif;
+    background: var(--color-piso);
+    color: var(--color-tinta);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
+  h1, h2, h3 { font-family: var(--font-titulo); font-weight: 750; line-height: 1.2; }
+  button, select, summary { cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 3px solid var(--color-marca); outline-offset: 2px; }
+}
+
+@layer components {
+  .cifra { font-family: var(--font-titulo); font-weight: 750; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap; }
+  .contenido { width: 100%; max-width: 78rem; margin-inline: auto; padding-inline: 1rem; }
+  @media (min-width: 768px) { .contenido { padding-inline: 2rem; } }
+  .tarjeta { background: var(--color-hoja); border-radius: 1.125rem; box-shadow: var(--shadow-tarjeta); }
+
+  .boton {
+    display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+    min-height: 3rem; padding: .5rem 1.15rem; border-radius: .8rem;
+    font-weight: 600; text-align: center; transition: background-color .15s, transform .1s;
+  }
+  .boton:active:not(:disabled) { transform: scale(.98); }
+  .boton:disabled { opacity: .5; }
+  .boton-principal { background: var(--color-marca); color: #fff; }
+  .boton-principal:not(:disabled):hover { background: var(--color-marca-fuerte); }
+  .boton-secundario { background: var(--color-marca-claro); color: var(--color-marca); }
+  .boton-secundario:not(:disabled):hover { background: #d0e2e7; }
+  .boton-placa { background: var(--color-placa); color: var(--color-marca-fuerte); }
+  .boton-placa:not(:disabled):hover { background: #ffdb57; }
+  .boton-alerta { background: var(--color-alerta); color: #fff; }
+  .boton-chico { min-height: 2.75rem; padding: .35rem .95rem; }
+
+  .campo {
+    width: 100%; min-height: 3rem; padding: .5rem .9rem;
+    background: #fff; border: 1.5px solid var(--color-borde); border-radius: .8rem;
+    font-size: 1.0625rem; color: var(--color-tinta);
+  }
+  .campo:focus { outline: 3px solid var(--color-marca); outline-offset: -1.5px; }
+  .campo:disabled { background: var(--color-piso); color: var(--color-suave); }
+
+  /* Placa colombiana de vehículo particular. */
+  .placa {
+    display: inline-block; white-space: nowrap; font-family: var(--font-placa);
+    background: linear-gradient(#ffd94d, var(--color-placa) 45%, #f7c210); color: #111;
+    border: .09em solid #111; border-radius: .24em;
+    padding: .25em .42em .08em; font-weight: 800; line-height: 1; letter-spacing: .03em;
+  }
+
+  /* En el celular sube desde abajo; en el computador entra por la derecha y deja ver el patio. */
+  .panel {
+    margin: auto auto 0; width: 100%; max-width: 34rem; max-height: 94dvh;
+    background: var(--color-hoja); color: var(--color-tinta);
+    border-radius: 1.5rem 1.5rem 0 0; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .panel::backdrop { background: rgb(10 35 44 / .55); }
+  @media (min-width: 768px) {
+    .panel { margin: 0 0 0 auto; width: 27rem; height: 100dvh; max-height: none; border-radius: 1.5rem 0 0 1.5rem; }
+  }
+
+  /* El patio: puestos pintados en el asfalto y el pasillo al medio.
+     En el celular corre de arriba abajo; en el computador se ve a lo ancho, como un plano. */
+  .patio {
+    display: grid; grid-template-columns: minmax(0, 1fr) 1.9rem minmax(0, 1fr);
+    padding: .6rem 0; color: #fff; border-radius: 1.125rem; border: 5px solid #fff; box-shadow: var(--shadow-tarjeta);
+    background-color: var(--color-asfalto);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 -.2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23a)' opacity='.28'/%3E%3C/svg%3E");
+  }
+  .fila { display: grid; grid-auto-rows: 5.5rem; border-block: 2.5px solid #e9eef0; }
+  .pasillo { background: repeating-linear-gradient(to bottom, #e9eef0 0 1rem, transparent 1rem 2.2rem) center / 2.5px 100% no-repeat; opacity: .5; }
+  .puesto { position: relative; min-width: 0; display: grid; align-items: center; transition: background-color .15s; }
+  .puesto + .puesto { border-top: 2.5px solid #e9eef0; }
+  .puesto:hover { background-color: rgb(255 255 255 / .09); }
+  .puesto:focus-visible { outline-color: var(--color-placa); outline-offset: -5px; z-index: 1; }
+  .fila-a .puesto { grid-template-columns: 2.1rem minmax(0, 1fr); padding-left: .4rem; }
+  .fila-b .puesto { grid-template-columns: minmax(0, 1fr) 2.1rem; padding-right: .4rem; }
+  .fila-b .puesto-numero { order: 2; text-align: right; }
+  .puesto-numero { font-family: var(--font-placa); font-size: 1.3rem; font-weight: 800; line-height: 1; }
+  .puesto-aviso { display: block; width: fit-content; margin-top: .3rem; padding: .3em .3em .15em; border-radius: .25rem; background: #fff; color: var(--color-alerta); font-size: .6875rem; }
+  .fila-b .puesto-aviso { margin-left: auto; }
+  .puesto-debe { background-image: linear-gradient(to right, rgb(214 58 44 / .8), rgb(214 58 44 / .28)); }
+  .fila-b .puesto-debe { background-image: linear-gradient(to left, rgb(214 58 44 / .8), rgb(214 58 44 / .28)); }
+
+  @media (min-width: 1080px) {
+    .patio { grid-template-columns: none; grid-template-rows: auto 3.25rem auto; padding: 0 .75rem; }
+    .fila { grid-auto-rows: auto; grid-template-columns: repeat(10, minmax(0, 1fr)); border-block: 0; border-inline: 2.5px solid #e9eef0; }
+    .pasillo { background: repeating-linear-gradient(to right, #e9eef0 0 1.75rem, transparent 1.75rem 3.5rem) center / 100% 2.5px no-repeat; }
+    .puesto + .puesto { border-top: 0; border-left: 2.5px solid #e9eef0; }
+    .fila .puesto { height: 13.75rem; grid-template-columns: minmax(0, 1fr); padding: .6rem .3rem; justify-items: center; }
+    .fila-a .puesto { grid-template-rows: auto minmax(0, 1fr); }
+    .fila-b .puesto { grid-template-rows: minmax(0, 1fr) auto; }
+    .fila .puesto-aviso { display: inline-block; margin: 0 0 0 .4rem; vertical-align: .15em; font-size: .75rem; }
+    .puesto-debe { background-image: linear-gradient(to bottom, rgb(214 58 44 / .8), rgb(214 58 44 / .2)); }
+    .fila-b .puesto-debe { background-image: linear-gradient(to top, rgb(214 58 44 / .8), rgb(214 58 44 / .2)); }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel[open] { animation: subir .24s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes subir { from { transform: translateY(3rem); opacity: 0; } }
+  @media (min-width: 768px) { .panel[open] { animation-name: entrar; } }
+  @keyframes entrar { from { transform: translateX(4rem); opacity: 0; } }
+
+  /* Solo la primera vez que se abre la app: los carros llegan a su puesto desde el pasillo. */
+  .llegando .carro { animation: parquear .6s cubic-bezier(.2, .75, .25, 1) backwards; animation-delay: calc(var(--n) * 22ms); }
+  .fila-a { --dx: 5rem; --dy: 6rem; }
+  .fila-b { --dx: -5rem; --dy: -6rem; }
+  @keyframes parquear { from { transform: translateX(var(--dx)); opacity: 0; } }
+  @media (min-width: 1080px) { .llegando .carro { animation-name: parquear-alto; } }
+  @keyframes parquear-alto { from { transform: translateY(var(--dy)); opacity: 0; } }
 }
