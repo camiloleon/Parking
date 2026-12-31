@@ -53,7 +53,7 @@ Reglas que mantienen los datos coherentes:
 - Al editar un solo contrato, un precio nuevo rige desde el día en que se cambia. Lo que ya se debía conserva su valor, salvo que se pida corregirlo.
 - Los gastos y los pagos llevan fecha de hoy o del último año.
 - Las cuotas, la mora y los totales se calculan a partir de contratos y pagos. No se guardan aparte.
-- Una cuota vence al terminar el período que cubre, igual que en la versión anterior.
+- Se paga por adelantado: una cuota vence el día en que empieza el período que cubre. A un cliente en particular se le puede permitir pagar al terminar (`pagaAlFinal`), con el nombre del socio que lo aprobó (`aprobadoPor`), desde **Editar** en la ficha del puesto.
 
 Las colecciones de la versión anterior (`puestos`, `gastos`, `novedades` y `config` en la raíz) quedan de solo lectura.
 

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
 import { saldoDe } from '../src/datos/dominio';
 import { RAIZ, crearRepositorio } from '../src/datos/repositorio';
 import { leerPermiso } from '../src/datos/permiso';
@@ -110,6 +110,25 @@ describe('operaciones', () => {
     await expect(pagar(id, [4])).rejects.toThrow('ya estaba pagada');
     expect((await listar('pagos')).map(p => p.cuota).sort()).toEqual([1, 2, 3, 4, 5]);
     expect((await listar('pagos')).find(p => p.cuota === 5)).toMatchObject({ etiqueta: 'Mayo 2026', monto: 70000, fecha: HOY });
+  });
+
+  it('pagar al terminar el mes es una excepción que aprueba un socio, y se puede quitar', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    expect(await leer('contratos', id)).toMatchObject({ pagaAlFinal: false });
+    await pagar(id, [1]);
+    await expect(repo.editarContrato(id, form({ pagaAlFinal: true }), form(), HOY)).rejects.toThrow('socio');
+    const permitido = form({ pagaAlFinal: true, aprobadoPor: ' Luis ' });
+    await repo.editarContrato(id, permitido, form(), HOY);
+    expect(await leer('contratos', id)).toMatchObject({ pagaAlFinal: true, aprobadoPor: 'Luis', cuotasPagadas: { 1: expect.any(String) } });
+    await repo.editarContrato(id, form(), permitido, HOY);
+    expect(await leer('contratos', id)).toMatchObject({ pagaAlFinal: false, aprobadoPor: '' });
+  });
+
+  it('un contrato guardado antes de este cambio también se puede editar', async () => {
+    const id = await repo.ocuparPuesto(1, form());
+    await updateDoc(doc(db, `${RAIZ}/contratos/${id}`), { pagaAlFinal: deleteField(), aprobadoPor: deleteField() });
+    await repo.editarContrato(id, form({ nombre: 'Ana María' }), form(), HOY);
+    expect(await leer('contratos', id)).toMatchObject({ pagaAlFinal: false });
   });
 
   it('el adelanto sin usar se puede anular después de la salida y no deja deuda', async () => {

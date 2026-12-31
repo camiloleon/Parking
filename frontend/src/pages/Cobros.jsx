@@ -5,7 +5,7 @@ import FormularioCobro from '../components/FormularioCobro';
 import HojaAnular from '../components/HojaAnular';
 import { Hoja, Icono, Lista, Placa, Tarjeta, Vacio } from '../components/ui';
 import { useDatos } from '../datos/contexto';
-import { fechaCorta, fechaLocal, formatoPesos, nombreMes, pagadoHasta, resumenFinanciero, saldoDe } from '../datos/dominio';
+import { fechaCorta, fechaLocal, formatoPesos, nombreMes, pagadoHasta, porVencer, resumenFinanciero, saldoDe } from '../datos/dominio';
 
 const PAGOS_VISIBLES = 12;
 
@@ -19,11 +19,12 @@ export default function Cobros() {
   const r = resumenFinanciero(datos);
 
   const contratos = datos.contratos.map(contrato => ({ contrato, saldo: saldoDe(contrato) }));
-  const primeraFecha = x => x.saldo.pendientes[0].vence;
+  const cuotaQueSigue = saldo => saldo.pendientes[0] || porVencer(saldo)[0];
+  const primeraFecha = x => cuotaQueSigue(x.saldo).vence;
   const porFecha = (a, b) => primeraFecha(a).localeCompare(primeraFecha(b));
   const vencidos = contratos.filter(x => x.saldo.vencidas.length).sort(porFecha);
-  const proximos = contratos.filter(x => x.saldo.total && !x.saldo.vencidas.length).sort(porFecha);
-  const alDia = contratos.filter(x => x.contrato.estado === 'activo' && !x.saldo.total).sort((a, b) => a.contrato.puesto - b.contrato.puesto);
+  const proximos = contratos.filter(x => !x.saldo.vencidas.length && cuotaQueSigue(x.saldo)).sort(porFecha);
+  const alDia = contratos.filter(x => x.contrato.estado === 'activo' && !cuotaQueSigue(x.saldo)).sort((a, b) => a.contrato.puesto - b.contrato.puesto);
   const pagos = [...datos.pagos].sort((a, b) => b.fecha.localeCompare(a.fecha));
 
   const fila = ({ contrato: c, saldo }) => {
@@ -35,7 +36,7 @@ export default function Cobros() {
           <p className="text-sm text-suave mt-0.5"><Placa placa={c.vehiculoId} className="text-xs mr-1.5" />{c.estado === 'activo' ? `Puesto ${c.puesto}` : 'Ya salió'}</p>
         </div>
         <div className="text-right">
-          <p className={`cifra text-lg ${vencido ? 'text-alerta' : ''}`}>{formatoPesos(vencido ? saldo.totalVencido : saldo.total)}</p>
+          <p className={`cifra text-lg ${vencido ? 'text-alerta' : ''}`}>{formatoPesos(vencido ? saldo.totalVencido : saldo.total || cuotaQueSigue(saldo).monto)}</p>
           <p className="text-sm text-suave"><span className="max-sm:sr-only">{vencido ? 'Venció' : 'Vence'} el </span>{fechaCorta(primeraFecha({ saldo }))}</p>
         </div>
         <button onClick={() => setCobro(c)} aria-label={`Cobrar a ${nombre(c)}`} className={`boton boton-chico shrink-0 max-[359px]:w-full ${vencido ? 'boton-principal' : 'boton-secundario'}`}>Cobrar</button>
@@ -43,7 +44,9 @@ export default function Cobros() {
     );
   };
 
-  const tramos = [['Recibido', r.cobradoMes, 'bg-white'], ['Por vencer', r.porCobrar - r.vencido, 'bg-white/35'], ['Vencido', r.vencido, 'bg-placa']];
+  // Lo pendiente que no ha vencido, más las cuotas que empiezan en estos días.
+  const porCobrarPronto = r.porCobrar - r.vencido + contratos.reduce((s, { saldo }) => s + porVencer(saldo).filter(c => c === saldo.proxima).reduce((t, c) => t + c.monto, 0), 0);
+  const tramos = [['Recibido', r.cobradoMes, 'bg-white'], ['Por vencer', porCobrarPronto, 'bg-white/35'], ['Vencido', r.vencido, 'bg-placa']];
   const visibles = pagos.slice(0, cuantos);
   const meses = [...new Set(visibles.map(p => p.fecha.slice(0, 7)))].map(mes => [mes, visibles.filter(p => p.fecha.startsWith(mes))]);
 

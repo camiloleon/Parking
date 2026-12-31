@@ -84,7 +84,7 @@ function Formulario({ registro, correo, onGuardar, onListo }) {
       <Campo titulo="Tu nombre"><input required autoComplete="name" maxLength={80} className="campo" value={f.nombre} onChange={poner('nombre')} /></Campo>
       <Campo titulo="Celular"><input required type="tel" autoComplete="tel-national" maxLength={20} className="campo" value={f.telefono} onChange={poner('telefono')} /></Campo>
       <Campo titulo="Cédula (opcional)"><input inputMode="numeric" autoComplete="off" maxLength={20} className="campo" value={f.cedula} onChange={poner('cedula')} /></Campo>
-      {f.tipo && <p className="bg-marca-claro rounded-xl px-4 py-3">Pagas <strong>{formatoPesos(tarifas[f.tipo])} cada mes</strong>, desde el {fechaCorta(fechaInicio)}.{proximo && <> Pasa a <strong>{formatoPesos(proximo.valor)}</strong> desde tu cuota del {fechaCorta(primeraCuotaDesde({ fechaInicio, duracion: 'mes' }, proximo.desde))}.</>}</p>}
+      {f.tipo && <p className="bg-marca-claro rounded-xl px-4 py-3">Pagas <strong>{formatoPesos(tarifas[f.tipo])} cada mes, por adelantado</strong>, desde el {fechaCorta(fechaInicio)}.{proximo && <> Pasa a <strong>{formatoPesos(proximo.valor)}</strong> desde tu cuota del {fechaCorta(primeraCuotaDesde({ fechaInicio, duracion: 'mes' }, proximo.desde))}.</>}</p>}
       <Casilla marcada={acepta} onCambiar={setAcepta}>Acepto el valor, y que {NOMBRE} guarde mis datos para administrar el puesto.</Casilla>
       <MensajeError>{error}</MensajeError>
       <button disabled={guardando || !acepta || !f.tipo} className="boton boton-principal">{guardando ? 'Enviando…' : 'Aceptar y registrarme'}</button>

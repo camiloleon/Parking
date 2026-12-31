@@ -180,14 +180,16 @@ export function planDePrecios(datos, tarifa, desde, elegidos = {}, hoy = fechaLo
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-// La cuota n cubre un período desde `inicio` y vence cuando ese período termina.
+// La cuota n cubre de `inicio` a `fin`. Se paga por adelantado: vence el día en que
+// empieza, salvo que un socio le haya permitido al cliente pagar al terminar.
 function cuotaDe(contrato, n, hoy) {
   const inicio = sumarPeriodos(contrato, n - 1);
-  const vence = sumarPeriodos(contrato, n);
+  const fin = sumarPeriodos(contrato, n);
+  const vence = contrato.pagaAlFinal ? fin : inicio;
   const pagoId = contrato.cuotasPagadas?.[n] || null;
   const [a, m] = inicio.split('-').map(Number);
   return {
-    n, inicio, vence, pagoId,
+    n, inicio, fin, vence, pagoId,
     monto: precioEn(contrato.precios, inicio),
     etiqueta: contrato.duracion === 'mes' ? `${MESES[m - 1]} ${a}` : formatoFecha(inicio),
     vencida: !pagoId && vence < hoy,
@@ -227,7 +229,7 @@ export function proximasCuotas(contrato, cuantas, hoy = fechaLocal()) {
 export function pagadoHasta(contrato, hoy = fechaLocal()) {
   let n = 0;
   while (contrato.cuotasPagadas?.[n + 1]) n++;
-  return n ? cuotaDe(contrato, n, hoy).vence : null;
+  return n ? cuotaDe(contrato, n, hoy).fin : null;
 }
 
 // Lo que pagó por períodos que no va a usar si sale en esa fecha.
@@ -242,7 +244,9 @@ export function saldoDe(contrato, hoy = fechaLocal()) {
   const pendientes = cuotasDe(contrato, hoy).filter(c => !c.pagoId);
   const vencidas = pendientes.filter(c => c.vencida);
   const suma = lista => lista.reduce((s, c) => s + c.monto, 0);
-  return { pendientes, vencidas, total: suma(pendientes), totalVencido: suma(vencidas) };
+  // La que está por empezar, para avisarla a tiempo. Todavía no es deuda.
+  const proxima = contrato.pagaAlFinal || contrato.fechaFin ? null : proximasCuotas(contrato, 1, hoy)[0] || null;
+  return { pendientes, vencidas, proxima, total: suma(pendientes), totalVencido: suma(vencidas) };
 }
 
 // Qué pasa con una fecha de inicio lejana, que casi siempre es un error al
@@ -274,9 +278,9 @@ export function deudaAnterior(datos, { clienteId, vehiculoId, nombre }, hoy = fe
 // Pide solo lo vencido. Si no hay nada vencido, recuerda la próxima cuota.
 export function mensajeDeCobro({ cliente, contrato, saldo }, datosDePago = '', hoy = fechaLocal()) {
   const saludo = `Hola ${cliente?.nombre || ''}, te escribo de ${NOMBRE}.`;
-  if (!saldo.total) return saludo;
+  const [proxima] = saldo.total ? saldo.pendientes : porVencer(saldo, hoy);
+  if (!proxima) return saludo;
   const lugar = `del puesto ${contrato.puesto}, placa ${formatoPlaca(contrato.vehiculoId)}`;
-  const [proxima] = saldo.pendientes;
   const texto = saldo.vencidas.length
     ? `Tienes pendiente ${formatoPesos(saldo.totalVencido)} ${lugar}: ${saldo.vencidas.map(c => `${c.etiqueta.toLowerCase()} (venció el ${fechaCorta(c.vence, hoy)})`).join(', ')}.`
     : `Te recuerdo que la cuota de ${proxima.etiqueta.toLowerCase()} ${lugar}, por ${formatoPesos(proxima.monto)}, vence el ${fechaCorta(proxima.vence, hoy)}.`;
@@ -285,7 +289,7 @@ export function mensajeDeCobro({ cliente, contrato, saldo }, datosDePago = '', h
 
 // Cuota sin pagar que vence entre hoy y los próximos días.
 export function porVencer(saldo, hoy = fechaLocal(), dias = 5) {
-  return saldo.pendientes.filter(c => !c.vencida && diasEntre(hoy, c.vence) <= dias);
+  return [...saldo.pendientes, saldo.proxima].filter(c => c && !c.vencida && diasEntre(hoy, c.vence) <= dias);
 }
 
 // Llaves que un cliente que ya salió todavía no ha devuelto.

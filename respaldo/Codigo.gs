@@ -95,12 +95,14 @@ var Respaldo = (function(exports) {
 	function cuotaDe(contrato, n, hoy) {
 		var _contrato$cuotasPagad2;
 		const inicio = sumarPeriodos(contrato, n - 1);
-		const vence = sumarPeriodos(contrato, n);
+		const fin = sumarPeriodos(contrato, n);
+		const vence = contrato.pagaAlFinal ? fin : inicio;
 		const pagoId = ((_contrato$cuotasPagad2 = contrato.cuotasPagadas) === null || _contrato$cuotasPagad2 === void 0 ? void 0 : _contrato$cuotasPagad2[n]) || null;
 		const [a, m] = inicio.split("-").map(Number);
 		return {
 			n,
 			inicio,
+			fin,
 			vence,
 			pagoId,
 			monto: precioEn(contrato.precios, inicio),
@@ -120,11 +122,20 @@ var Respaldo = (function(exports) {
 		}
 		return cuotas;
 	}
+	function proximasCuotas(contrato, cuantas, hoy = fechaLocal()) {
+		const cuotas = [];
+		if (contrato.estado === "terminado") return cuotas;
+		for (let n = 1; cuotas.length < cuantas; n++) {
+			const cuota = cuotaDe(contrato, n, hoy);
+			if (cuota.inicio > hoy && !cuota.pagoId) cuotas.push(cuota);
+		}
+		return cuotas;
+	}
 	function pagadoHasta(contrato, hoy = fechaLocal()) {
 		var _contrato$cuotasPagad3;
 		let n = 0;
 		while ((_contrato$cuotasPagad3 = contrato.cuotasPagadas) === null || _contrato$cuotasPagad3 === void 0 ? void 0 : _contrato$cuotasPagad3[n + 1]) n++;
-		return n ? cuotaDe(contrato, n, hoy).vence : null;
+		return n ? cuotaDe(contrato, n, hoy).fin : null;
 	}
 	function saldoDe(contrato, hoy = fechaLocal()) {
 		const pendientes = cuotasDe(contrato, hoy).filter((c) => !c.pagoId);
@@ -133,12 +144,13 @@ var Respaldo = (function(exports) {
 		return {
 			pendientes,
 			vencidas,
+			proxima: contrato.pagaAlFinal || contrato.fechaFin ? null : proximasCuotas(contrato, 1, hoy)[0] || null,
 			total: suma(pendientes),
 			totalVencido: suma(vencidas)
 		};
 	}
 	function porVencer(saldo, hoy = fechaLocal(), dias = 5) {
-		return saldo.pendientes.filter((c) => !c.vencida && diasEntre(hoy, c.vence) <= dias);
+		return [...saldo.pendientes, saldo.proxima].filter((c) => c && !c.vencida && diasEntre(hoy, c.vence) <= dias);
 	}
 	function llavesPorDevolver({ estado, entrega, devolucion }) {
 		if (estado !== "terminado") return 0;

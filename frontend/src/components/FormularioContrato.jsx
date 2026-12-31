@@ -10,12 +10,12 @@ import { Campo, CampoDinero, Cantidad, Casilla, MensajeError, Opciones } from '.
 
 function formularioDe({ contrato, cliente, vehiculo }, registro, cambios) {
   if (registro) {
-    return { ...registro.datos, duracion: 'mes', precio: registro.tarifas[registro.datos.tipo], fechaInicio: registro.fechaInicio, llaves: 1, camaras: [] };
+    return { ...registro.datos, duracion: 'mes', precio: registro.tarifas[registro.datos.tipo], fechaInicio: registro.fechaInicio, llaves: 1, camaras: [], pagaAlFinal: false, aprobadoPor: '' };
   }
   if (!contrato) {
     return {
       nombre: '', cedula: '', telefono: '', placa: '', color: '', tipo: 'auto', duracion: 'mes',
-      precio: tarifaEn(cambios, fechaLocal()).auto.mes, fechaInicio: fechaLocal(), llaves: 1, camaras: [],
+      precio: tarifaEn(cambios, fechaLocal()).auto.mes, fechaInicio: fechaLocal(), llaves: 1, camaras: [], pagaAlFinal: false, aprobadoPor: '',
     };
   }
   return {
@@ -23,6 +23,7 @@ function formularioDe({ contrato, cliente, vehiculo }, registro, cambios) {
     placa: contrato.vehiculoId, color: vehiculo?.color || '', tipo: vehiculo?.tipo || 'auto',
     duracion: contrato.duracion, precio: precioActual(contrato), fechaInicio: contrato.fechaInicio,
     llaves: contrato.entrega?.llaves || 0, precioDesde: 'hoy',
+    pagaAlFinal: !!contrato.pagaAlFinal, aprobadoPor: contrato.aprobadoPor || '',
   };
 }
 
@@ -166,6 +167,13 @@ export default function FormularioContrato({ puesto, registro, onListo }) {
           <Campo titulo="Se cobra desde" ayuda={tienePagos ? 'Ya hay pagos registrados: esta fecha queda fija.' : 'Si el cliente ya estaba, pon el inicio del período que todavía no ha pagado.'}>
             <input type="date" required disabled={tienePagos} className="campo" value={f.fechaInicio} onChange={ponerInicio} />
           </Campo>
+          <Opciones titulo="¿Cuándo paga?" valor={f.pagaAlFinal ? 'fin' : 'inicio'} opciones={[['inicio', 'Por adelantado'], ['fin', `Al terminar el ${f.duracion === 'mes' ? 'mes' : 'día'}`]]}
+            onCambiar={v => setF(x => ({ ...x, pagaAlFinal: v === 'fin' }))} />
+          {f.pagaAlFinal && (
+            <Campo titulo="¿Qué socio lo aprobó?" ayuda="Es una excepción: lo normal es pagar por adelantado.">
+              <input required autoComplete="off" maxLength={80} className="campo" value={f.aprobadoPor} onChange={poner('aprobadoPor')} />
+            </Campo>
+          )}
           {f.precio > 0 && f.precio !== base && <p role="status" className="bg-aviso-claro rounded-[.8rem] px-3 py-2">Precio particular: el base es {formatoPesos(base)}. Este carro conserva el suyo cuando cambie el base.</p>}
           {programado && <p role="status" className="bg-marca-claro rounded-[.8rem] px-3 py-2">Pasa a {formatoPesos(programado.valor)} desde su cuota del {fechaCorta(primeraCuotaDesde(f, programado.desde))}, por el cambio de precios.</p>}
           {aviso && (

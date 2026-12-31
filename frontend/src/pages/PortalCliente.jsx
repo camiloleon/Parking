@@ -53,7 +53,7 @@ function Puesto({ contrato, datos, repo }) {
         <Retiro contrato={contrato} datos={datos} repo={repo} />
       </div>
       <Cuenta contrato={contrato} pagos={datos.pagos}
-        detalle={`${formatoPesos(precioActual(contrato))} por ${contrato.duracion === 'mes' ? 'mes' : 'día'}, desde el ${fechaCorta(contrato.fechaInicio)}${cambio}${llaves ? `. Tienes ${llaves === 1 ? 'una llave' : `${llaves} llaves`}` : ''}`} />
+        detalle={`${formatoPesos(precioActual(contrato))} por ${contrato.duracion === 'mes' ? 'mes' : 'día'}, ${contrato.pagaAlFinal ? 'que pagas al terminar' : 'por adelantado'}, desde el ${fechaCorta(contrato.fechaInicio)}${cambio}${llaves ? `. Tienes ${llaves === 1 ? 'una llave' : `${llaves} llaves`}` : ''}`} />
     </section>
   );
 }
