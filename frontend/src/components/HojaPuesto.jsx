@@ -114,7 +114,7 @@ function Ficha({ puesto, onVer }) {
           </div>
           {saldo.total > 0 && <p className={`cifra text-3xl ${debe ? 'text-alerta' : ''}`}>{formatoPesos(debe ? saldo.totalVencido : saldo.total)}</p>}
         </div>
-        <button onClick={() => onVer('cobrar')} className={`boton ${saldo.total ? 'boton-principal' : 'boton-secundario'}`}>{saldo.total ? 'Cobrar' : 'Cobrar por adelantado'}</button>
+        <button onClick={() => onVer('cobrar')} className={`boton ${saldo.total ? 'boton-principal' : 'boton-secundario'}`}>{saldo.total ? 'Cobrar' : 'Adelantar pagos'}</button>
       </section>
 
       {registro && <RegistroPendiente ocupado registro={registro} />}
@@ -144,7 +144,7 @@ function Ficha({ puesto, onVer }) {
         </p>
         <h3 className="text-lg mt-2">Contrato</h3>
         <p className="text-suave -mt-2">
-          Desde el {fechaCorta(contrato.fechaInicio)}, {formatoPesos(precioActual(contrato))} por {contrato.duracion === 'mes' ? 'mes' : 'día'}.
+          Desde el {fechaCorta(contrato.fechaInicio)}, {formatoPesos(precioActual(contrato))} por {contrato.duracion === 'mes' ? 'mes' : 'día'}, {contrato.pagaAlFinal ? `que paga al terminar. Lo aprobó ${contrato.aprobadoPor}` : 'por adelantado'}.
           {programado && ` Pasa a ${formatoPesos(programado.valor)} desde su cuota del ${fechaCorta(primeraCuotaDesde(contrato, programado.desde))}.`}
         </p>
         <ul className="divide-y divide-linea">

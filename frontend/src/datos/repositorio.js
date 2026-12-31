@@ -44,12 +44,15 @@ function validarFormulario(f) {
     tipo: f.tipo, duracion: f.duracion, fechaInicio: f.fechaInicio,
     precio: Number(f.precio),
     entrega: { llaves: Number(f.llaves || 0) },
+    pagaAlFinal: !!f.pagaAlFinal,
+    aprobadoPor: f.pagaAlFinal ? (f.aprobadoPor || '').trim() : '',
   };
   exigir(datos.nombre, 'Escribe el nombre del cliente.');
   exigir(datos.placa, 'Escribe la placa del vehículo.');
   exigir(esFecha(datos.fechaInicio), 'Elige la fecha de inicio del contrato.');
   exigir(Number.isFinite(datos.precio) && datos.precio > 0, 'El precio debe ser mayor que cero.');
   exigir(esCantidad(datos.entrega.llaves), 'Revisa cuántas llaves entregaste.');
+  exigir(!datos.pagaAlFinal || datos.aprobadoPor, 'Escribe qué socio aprobó que pague al terminar.');
   return datos;
 }
 
@@ -153,6 +156,7 @@ export function crearRepositorio(db, uid) {
         duracion: f.duracion, fechaInicio: f.fechaInicio, fechaFin: null,
         precios: preciosIniciales(f, cambios),
         cuotasPagadas: solicitud?.metodo ? { 1: rPago.id } : {},
+        pagaAlFinal: f.pagaAlFinal, aprobadoPor: f.aprobadoPor,
         movimientos: [], entrega: f.entrega, camaras: formulario.camaras || [],
       };
       if (solicitud) tx.update(ref('registros', solicitud.codigo), { estado: 'aceptado', contratoId: rContrato.id, ...cambiado() });
@@ -196,6 +200,7 @@ export function crearRepositorio(db, uid) {
         placa: c.vehiculoId, color: carro.color, tipo: carro.tipo,
         duracion: c.duracion, fechaInicio: c.fechaInicio, precio: precioActual(c, hoy),
         entrega: { llaves: c.entrega?.llaves || 0 },
+        pagaAlFinal: !!c.pagaAlFinal, aprobadoPor: c.aprobadoPor || '',
       };
       if (iguales(f, actual)) return;
       exigirSinCambios(antes, actual);
@@ -220,7 +225,7 @@ export function crearRepositorio(db, uid) {
       });
       tx.update(ref('contratos', contratoId), {
         vehiculoId: f.placa, duracion: f.duracion, fechaInicio: f.fechaInicio, precios,
-        entrega: f.entrega, ...cambiado(),
+        entrega: f.entrega, pagaAlFinal: f.pagaAlFinal, aprobadoPor: f.aprobadoPor, ...cambiado(),
       });
     });
   }

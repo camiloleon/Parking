@@ -45,7 +45,7 @@ export default function FormularioCobro({ contrato, cliente, onListo }) {
 
   return (
     <form className="flex flex-col gap-5" onSubmit={enviar}>
-      {!pendientes.length && <p className="text-bien font-semibold">{cliente?.nombre} está al día. Puede pagar por adelantado.</p>}
+      {!pendientes.length && <p className="text-bien font-semibold">{cliente?.nombre} está al día. Puede adelantar {porMes ? 'meses' : 'días'}.</p>}
       {pendientes.length > 0 && <fieldset>
         <legend className="font-semibold">¿Qué está pagando {cliente?.nombre}?</legend>
         <div className="divide-y divide-linea">
@@ -63,7 +63,7 @@ export default function FormularioCobro({ contrato, cliente, onListo }) {
       </fieldset>}
       {puedeAdelantar && (
         <div>
-          <Cantidad titulo={porMes ? 'Meses por adelantado' : 'Días por adelantado'} max={MAX_ADELANTO[contrato.duracion]} valor={adelanto} onCambiar={setAdelanto} />
+          <Cantidad titulo={porMes ? 'Meses siguientes' : 'Días siguientes'} max={MAX_ADELANTO[contrato.duracion]} valor={adelanto} onCambiar={setAdelanto} />
           <ul>
             {adelantadas.map(c => (
               <li key={c.n} className="flex justify-between gap-3 py-1.5"><span>{c.etiqueta}</span><span className="font-semibold">{formatoPesos(c.monto)}</span></li>

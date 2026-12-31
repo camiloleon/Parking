@@ -27,8 +27,13 @@ describe('fechas', () => {
 it('normaliza la placa', () => expect(normalizarPlaca(' abc-123 ')).toBe('ABC123'));
 
 describe('cuotas', () => {
-  it('genera una por mes y marca vencida solo después del vencimiento', () => {
+  it('se paga por adelantado: vence el día en que empieza el mes', () => {
     const c = contrato();
+    expect(cuotasDe(c, '2026-02-28').map(q => [q.vence, q.fin, q.vencida])).toEqual([['2026-01-31', '2026-02-28', true], ['2026-02-28', '2026-03-31', false]]);
+    expect(cuotasDe(c, '2026-03-01').map(q => q.vencida)).toEqual([true, true]);
+  });
+  it('a quien se le permitió pagar al terminar, le vence cuando acaba el mes', () => {
+    const c = contrato({ pagaAlFinal: true });
     expect(cuotasDe(c, '2026-02-28').map(q => q.vencida)).toEqual([false, false]);
     expect(cuotasDe(c, '2026-03-01').map(q => q.vencida)).toEqual([true, false]);
   });
@@ -41,7 +46,7 @@ describe('cuotas', () => {
     expect(saldoDe(c, '2026-12-01').total).toBe(70000);
   });
   it('los contratos por día cobran cada día', () => {
-    const c = contrato({ duracion: 'dia', fechaInicio: '2026-01-01', precios: [{ desde: '2026-01-01', valor: 10000 }] });
+    const c = contrato({ pagaAlFinal: true, duracion: 'dia', fechaInicio: '2026-01-01', precios: [{ desde: '2026-01-01', valor: 10000 }] });
     expect(saldoDe(c, '2026-01-03')).toMatchObject({ total: 30000, totalVencido: 10000 });
   });
 });
@@ -68,9 +73,16 @@ it('el resumen ignora anulados y cuenta la deuda de quienes ya se fueron', () =>
 });
 
 it('avisa solo las cuotas que vencen en los próximos días', () => {
-  const s = saldoDe(contrato(), '2026-02-25');
+  const f = contrato({ pagaAlFinal: true });
+  const s = saldoDe(f, '2026-02-25');
   expect(porVencer(s, '2026-02-25').map(c => c.vence)).toEqual(['2026-02-28']);
-  expect(porVencer(saldoDe(contrato(), '2026-02-10'), '2026-02-10')).toEqual([]);
+  expect(porVencer(saldoDe(f, '2026-02-10'), '2026-02-10')).toEqual([]);
+  // Por adelantado, la cuota que viene se avisa antes de que empiece, sin contarla como deuda.
+  const a = saldoDe(contrato({ cuotasPagadas: { 1: 'p' } }), '2026-02-25');
+  expect(a.total).toBe(0);
+  expect(porVencer(a, '2026-02-25').map(c => c.vence)).toEqual(['2026-02-28']);
+  expect(porVencer(saldoDe(contrato({ cuotasPagadas: { 1: 'p', 2: 'q' } }), '2026-02-25'), '2026-02-25')).toEqual([]);
+  expect(porVencer(saldoDe(contrato({ estado: 'terminado', fechaFin: '2026-02-20', cuotasPagadas: { 1: 'p' } }), '2026-02-25'), '2026-02-25')).toEqual([]);
 });
 
 it('cuenta las llaves sin devolver solo después de la salida', () => {
@@ -150,13 +162,19 @@ it('irse el día del corte no cobra el mes que no usó', () => {
 });
 
 describe('recordatorio de cobro', () => {
-  const c = contrato({ fechaInicio: '2026-01-10', precios: [{ desde: '2026-01-10', valor: 70000 }], cuotasPagadas: { 1: 'p' } });
+  const c = contrato({ fechaInicio: '2026-01-10', precios: [{ desde: '2026-01-10', valor: 70000 }], cuotasPagadas: { 1: 'p' }, pagaAlFinal: true });
   const texto = (hoy, pago) => mensajeDeCobro({ cliente: { nombre: 'Ana' }, contrato: c, saldo: saldoDe(c, hoy) }, pago, hoy);
   it('pide solo lo vencido y dice dónde pagar', () => {
     expect(texto('2026-03-12', 'Nequi 300.')).toBe('Hola Ana, te escribo de Parking San Joseph. Tienes pendiente $70.000 del puesto 1, placa ABC 123: febrero 2026 (venció el 10 de mar). Puedes pagar así: Nequi 300. Gracias.');
   });
   it('si nada ha vencido, solo recuerda la fecha', () => {
     expect(texto('2026-02-11')).toContain('Te recuerdo que la cuota de febrero 2026 del puesto 1, placa ABC 123, por $70.000, vence el 10 de mar.');
+  });
+  it('a quien paga por adelantado le recuerda la cuota que está por empezar', () => {
+    const x = { ...c, pagaAlFinal: false };
+    const recordar = hoy => mensajeDeCobro({ cliente: { nombre: 'Ana' }, contrato: x, saldo: saldoDe(x, hoy) }, '', hoy);
+    expect(recordar('2026-02-08')).toContain('Te recuerdo que la cuota de febrero 2026 del puesto 1, placa ABC 123, por $70.000, vence el 10 de feb.');
+    expect(recordar('2026-02-01')).toBe('Hola Ana, te escribo de Parking San Joseph.');
   });
 });
 
