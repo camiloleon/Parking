@@ -26,4 +26,10 @@ export default defineConfig([
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
+  {
+    files: ['respaldo/**/*.js'],
+    languageOptions: {
+      globals: Object.fromEntries(['Drive', 'MailApp', 'PropertiesService', 'ScriptApp', 'Session', 'UrlFetchApp', 'Utilities'].map(n => [n, 'readonly'])),
+    },
+  },
 ])

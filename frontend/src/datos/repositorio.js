@@ -8,9 +8,9 @@ import {
   DIAS_INVITACION, MAX_ADELANTO, TOTAL_PUESTOS, cambioProgramado, cuotasDe, enlaceWhatsApp, fechaCorta, fechaLocal, inicioPosible, normalizarCedula, normalizarPlaca, precioActual,
   preciosAlEditar, preciosConCambio, preciosIniciales, primeraFechaAnotable, primeraVigencia, proximasCuotas, sinProgramado, ultimaVigencia,
 } from './dominio';
+import { COLECCIONES, RAIZ } from './colecciones';
 
-export const RAIZ = 'parqueaderos/san-joseph';
-export const COLECCIONES = ['puestos', 'clientes', 'vehiculos', 'contratos', 'pagos', 'gastos', 'deudas', 'abonos', 'camaras', 'ajustes', 'accesos', 'invitaciones', 'retiros', 'registros'];
+export { RAIZ, COLECCIONES };
 
 // Error con un mensaje pensado para mostrarse en pantalla.
 export class ErrorDeNegocio extends Error {}

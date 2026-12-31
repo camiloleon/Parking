@@ -10,11 +10,12 @@
     "preview": "vite preview",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
-    "test": "vitest run pruebas/dominio.test.js",
-    "test:bd": "cd .. && npx -y firebase-tools@15 emulators:exec --only firestore --project demo-parking \"cd frontend && vitest run pruebas/repositorio.test.js pruebas/clientes.test.js\"",
+    "test": "vitest run pruebas/dominio.test.js pruebas/resumen.test.js",
+    "test:bd": "npm run build:respaldo && cd .. && npx -y firebase-tools@15 emulators:exec --only firestore --project demo-parking \"cd frontend && vitest run --no-file-parallelism pruebas/repositorio.test.js pruebas/clientes.test.js pruebas/respaldo.test.js\"",
     "dev:local": "vite --mode emulador",
     "demo": "vite --mode demo --open /demo.html",
-    "build:demo": "vite build --mode demo"
+    "build:demo": "vite build --mode demo",
+    "build:respaldo": "vite build --config vite.respaldo.config.js"
   },
   "dependencies": {
     "@fontsource-variable/overpass": "^6.0.1",

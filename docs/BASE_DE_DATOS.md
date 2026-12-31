@@ -57,6 +57,10 @@ Reglas que mantienen los datos coherentes:
 
 Las colecciones de la versión anterior (`puestos`, `gastos`, `novedades` y `config` en la raíz) quedan de solo lectura.
 
+## Copia semanal
+
+Cada lunes llega por correo un resumen con la copia de seguridad. Ver [RESPALDO_SEMANAL.md](RESPALDO_SEMANAL.md).
+
 ## Acceso de los clientes
 
 1. En la ficha del puesto, un administrador pulsa **Invitar al cliente** y envía el enlace por WhatsApp. Sirve una vez y vence en 7 días.
